@@ -21,7 +21,8 @@ from src.observability.logger import (
 )
 
 from src.observability.correlation import (
-    correlation_id
+    correlation_id,
+    trace_id
 )
 
 class OrdemServicoService:
@@ -96,6 +97,7 @@ class OrdemServicoService:
             event_type="ORDEM_SERVICO_CRIADA",
             payload={
                 "correlation_id": correlation_id.get(),
+                "trace_id": trace_id.get(),
                 "ordem_id": ordem.id,
                 "solicitante_id": ordem.solicitante_id,
                 "status": ordem.status

@@ -34,11 +34,14 @@ def session_factory(tmp_path):
     engine.dispose()
 
 
-def create_event(session_factory) -> str:
+def create_event(session_factory, context=None) -> str:
     with session_factory() as db:
+        payload = {"order_id": "order-123"}
+        if context:
+            payload.update(context)
         event = OutboxEvent(
             event_type="OS_CREATED",
-            payload={"order_id": "order-123"}
+            payload=payload
         )
         db.add(event)
         db.commit()
@@ -65,16 +68,36 @@ class UnavailablePublisher:
         raise EventPublishError("broker indisponível")
 
 
-def test_indisponibilidade_transitoria_recupera_publicacao(session_factory):
-    event_id = create_event(session_factory)
+class CrashingPublisher:
+    def publish(self, event):
+        raise RuntimeError("unexpected publisher failure")
+
+
+def test_indisponibilidade_transitoria_recupera_publicacao(
+    session_factory,
+    caplog
+):
+    correlation = "outbox-correlation-123"
+    trace = "abcdef1234567890abcdef1234567890"
+    event_id = create_event(
+        session_factory,
+        {"correlation_id": correlation, "trace_id": trace}
+    )
     current_time = [datetime(2026, 12, 30, 12, 0, 0)]
     clock = lambda: current_time[0]
     publisher = FailsOncePublisher()
 
     first_run = processar_outbox(publisher, session_factory, clock)
     event = load_event(session_factory, event_id)
+    failure_log = next(
+        record for record in caplog.records
+        if record.getMessage() == "outbox_publish_failed"
+        and getattr(record, "correlation_id", None) == correlation
+    )
 
     assert first_run["retry_wait"] == 1
+    assert failure_log.trace_id == trace
+    assert failure_log.error_type == "EventPublishError"
     assert event.status == OutboxStatus.RETRY_WAIT
     assert event.attempt_count == 1
     assert event.next_attempt_at == current_time[0] + timedelta(seconds=1)
@@ -129,6 +152,32 @@ def test_falhas_persistentes_encaminham_evento_para_dlq(session_factory):
         assert [item.event_id for item in OutboxRepository(db).listar_dead_letters()] == [
             event_id
         ]
+
+
+def test_falha_inesperada_e_logada_e_deixa_lease_para_recuperacao(
+    session_factory,
+    caplog
+):
+    correlation = "outbox-unexpected-error"
+    trace = "1234567890abcdef1234567890abcdef"
+    event_id = create_event(
+        session_factory,
+        {"correlation_id": correlation, "trace_id": trace}
+    )
+
+    with pytest.raises(RuntimeError, match="unexpected publisher failure"):
+        processar_outbox(CrashingPublisher(), session_factory)
+
+    event = load_event(session_factory, event_id)
+    record = next(
+        item for item in caplog.records
+        if item.getMessage() == "outbox_publish_unexpected_failure"
+        and getattr(item, "correlation_id", None) == correlation
+    )
+    assert record.trace_id == trace
+    assert record.error_type == "RuntimeError"
+    assert event.status == OutboxStatus.PROCESSING
+    assert event.attempt_count == 1
 
 
 def test_consumidor_processa_o_mesmo_evento_apenas_uma_vez(session_factory):

@@ -101,7 +101,8 @@ Cria uma nova ordem de serviço no sistema.
   | :--- | :--- | :--- |
   | `Authorization` | Bearer JWT | Token com `sub` igual ao `solicitante_id` |
   | `Idempotency-Key` | String | Chave única para controle de idempotência |
-  | `X-Correlation-Id` | String (UUID) | Identificador para rastreabilidade de logs |
+  | `X-Correlation-Id` | String | Identificador de correlação, ecoado na resposta |
+  | `X-Trace-Id` | 32 caracteres hexadecimais | Identificador de trace, ecoado na resposta |
 
 * **Request Body:**
   ```json
@@ -135,12 +136,47 @@ O corpo do `PUT` inclui `version` e `descricao`, por exemplo `{"version":1,"desc
   }
   ```
 
+Exemplo de resposta incluindo os identificadores de observabilidade:
+```http
+HTTP/1.1 201 Created
+X-Correlation-Id: requisicao-local-01
+X-Trace-Id: abcdef1234567890abcdef1234567890
+Content-Type: application/json
+
+{"id":"550e8400-e29b-41d4-a716-446655440000","solicitante_id":"123","descricao":"Troca de equipamento","status":"CRIADA","version":1}
+```
+
+Exemplo de chamada:
+```bash
+curl -i -X POST http://127.0.0.1:8000/ordens-servico \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: exemplo-001" \
+  -H "X-Correlation-Id: requisicao-local-01" \
+  -H "X-Trace-Id: abcdef1234567890abcdef1234567890" \
+  -H "Content-Type: application/json" \
+  -d '{"solicitante_id":"123","descricao":"Troca de equipamento"}'
+```
+
 ---
 
 ### ⚠️ Validação de Solicitante
 Antes da criação da Ordem de Serviço, o sistema valida a existência do solicitante através de um serviço externo (atualmente implementado como *Fake Client*).
 
 * **Solicitantes válidos para teste:** `123`, `456`, `789`.
+
+### Health checks e métricas
+
+* `GET /health` verifica se o processo da API está respondendo; não verifica o banco.
+* `GET /db-check` executa `SELECT 1` e retorna `200` quando o PostgreSQL está acessível.
+* `GET /metrics` expõe contadores e histogramas HTTP no formato Prometheus. Essa rota não é incluída nas próprias métricas.
+
+Exemplo de saída de métricas:
+```text
+os_api_http_requests_total{method="GET",route="/health",status="200"} 12
+os_api_http_request_duration_seconds_bucket{method="GET",route="/health",status="200",le="+Inf"} 12
+os_api_http_request_duration_seconds_sum{method="GET",route="/health",status="200"} 0.0042
+os_api_http_request_duration_seconds_count{method="GET",route="/health",status="200"} 12
+```
 
 ---
 
@@ -215,21 +251,22 @@ O backoff exponencial agenda tentativas em 1, 2, 4 e 8 segundos (limitado a 60 s
 
 ## 🔍 Observabilidade & Logs
 
-### Correlation ID
-Cada requisição aceita ou gera um `X-Correlation-Id` que é propagado em todas as camadas da aplicação para rastreabilidade ponta a ponta.
+### Logs estruturados, Correlation ID e Trace ID
 
-```mermaid
-graph LR
-    API[API Layer] --> Service[Service Layer]
-    Service --> Repository[Repository Layer]
-    Repository --> Outbox[Outbox Table]
-    Outbox --> Worker[Worker Process]
-```
+Cada requisição HTTP aceita um `X-Correlation-Id` seguro e um `X-Trace-Id` hexadecimal de 32 caracteres; se estiverem ausentes ou inválidos, a API gera novos IDs. Ambos são devolvidos nos headers de resposta e incluídos nos logs JSON junto com método, rota, status e duração.
 
-**Exemplo de Log Formated:**
+Quando uma OS é criada, os IDs são gravados no evento Outbox. O worker restaura esse contexto ao processar o evento para manter a rastreabilidade assíncrona. Tokens, corpos de requisição e dados de credenciais não são incluídos nos logs.
+
+Exemplo de log:
 ```text
-[b86124ad-b7cc-4bc6-a9ae-d7729d7410d4] INFO - Ordem de Serviço criada com sucesso.
+{"timestamp":"2026-12-30T23:00:00+00:00","level":"INFO","logger":"os-api","message":"http_request","correlation_id":"requisicao-local-01","trace_id":"abcdef1234567890abcdef1234567890","method":"GET","route":"/health","status_code":200,"duration_ms":1.234}
 ```
+
+### Comportamento diante de falhas
+
+* Erros esperados de validação, autenticação, autorização e concorrência mantêm seus status HTTP (`422`, `401`, `403` e `409`, por exemplo); solicitante inexistente retorna `404` em Problem Details.
+* Exceções não tratadas, como indisponibilidade do banco em `/db-check`, retornam `500 Internal Server Error` sem expor detalhes internos. A API registra o tipo da exceção, rota, status, duração, Correlation ID e Trace ID, e incrementa as métricas de erro.
+* Falhas de transporte sinalizadas como `EventPublishError` são registradas e agendadas para retry; após o limite, o evento vai para a DLQ. Exceções inesperadas são estruturadas no log e propagadas, sem marcar o evento como publicado; o lease expirado permite recuperação após 300 segundos. O worker inclui os IDs gravados no evento nos logs.
 
 ---
 
@@ -249,7 +286,14 @@ Tabelas principais gerenciadas pelo **Alembic**:
 
 ### Executar a suíte de testes completa
 ```bash
-pytest -v
+python -m pytest -vv
+```
+
+Para executar os testes de observabilidade e de falhas:
+```bash
+python -m pytest -vv \
+  tests/integration/test_observability.py \
+  tests/integration/test_outbox_worker.py
 ```
 
 ### Escopo de Cobertura
@@ -266,7 +310,10 @@ pytest -v
   * Deduplicação com requisições concorrentes
   * Conflito de atualizações concorrentes via versão otimista
   * Criação de todas as tabelas pelas migrações Alembic em banco vazio
-  * Propagação do `X-Correlation-Id`
+  * Propagação e validação de Correlation ID e Trace ID
+  * Logs estruturados e métricas HTTP
+  * Falha simulada de banco sem vazamento de detalhes internos
+  * Retry, DLQ e contexto de rastreamento no worker
 
 ---
 
@@ -275,7 +322,9 @@ pytest -v
 * **Repository Pattern:** Desacopla as regras de negócio da camada de acesso a dados, facilitando a criação de testes e mocks.
 * **Idempotência:** Protege o sistema contra duplicidade de dados causada por instabilidades de rede e retries dos clientes.
 * **Outbox Pattern:** Assegura *eventual consistency* e evita o problema de *dual-write* sem depender de transações distribuídas pesadas.
-* **Correlation ID:** Permite rastrear requisições em ambientes distribuídos e centralizadores de log.
+* **Logs JSON e IDs de contexto:** Formato estruturado facilita indexação; IDs validados são ecoados na resposta e persistidos nos eventos para atravessar o limite assíncrono.
+* **Métricas HTTP em `/metrics`:** Contadores e histogramas usam templates de rota, evitando cardinalidade por IDs de recursos. São métricas em memória por processo, sem dependência de um SDK externo; cada réplica deve ser coletada pelo Prometheus.
+* **Falhas sem vazamento de detalhes:** Respostas 500 são genéricas para o cliente; a causa é registrada nos logs e refletida no status das métricas.
 
 ---
 

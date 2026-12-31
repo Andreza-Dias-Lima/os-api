@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.responses import Response
 
 from sqlalchemy import text
 
@@ -16,9 +17,10 @@ from src.exceptions.not_found import (
     NotFoundException
 )
 
-from src.middlewares.correlation_middleware import (
-    CorrelationMiddleware
+from src.middlewares.observability_middleware import (
+    ObservabilityMiddleware
 )
+from src.observability.metrics import http_metrics
 
 app = FastAPI(
     title="API Ordem de Serviço",
@@ -26,7 +28,7 @@ app = FastAPI(
 )
 
 app.add_middleware(
-    CorrelationMiddleware
+    ObservabilityMiddleware
 )
 
 app.add_exception_handler(
@@ -59,3 +61,11 @@ def db_check():
             "database": "connected",
             "result": result.scalar()
         }
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    return Response(
+        content=http_metrics.render(),
+        media_type="text/plain; version=0.0.4"
+    )

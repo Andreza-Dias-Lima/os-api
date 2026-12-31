@@ -37,11 +37,15 @@ def test_criacao_persiste_ordem_e_evento_outbox_juntos(
     client,
     test_session_factory
 ):
+    correlation = "outbox-api-correlation"
+    trace = "abcdef1234567890abcdef1234567890"
     response = client.post(
         "/ordens-servico",
         headers={
             "Idempotency-Key": "outbox-atomic-001",
-            "Authorization": f"Bearer {create_access_token('123')}"
+            "Authorization": f"Bearer {create_access_token('123')}",
+            "X-Correlation-Id": correlation,
+            "X-Trace-Id": trace
         },
         json={
             "solicitante_id": "123",
@@ -55,9 +59,13 @@ def test_criacao_persiste_ordem_e_evento_outbox_juntos(
         events = db.query(OutboxEvent).all()
 
     assert response.status_code == 201
+    assert response.headers["X-Correlation-Id"] == correlation
+    assert response.headers["X-Trace-Id"] == trace
     assert order is not None
     assert len(events) == 1
     assert events[0].payload["ordem_id"] == order_id
+    assert events[0].payload["correlation_id"] == correlation
+    assert events[0].payload["trace_id"] == trace
     assert events[0].status == "PENDING"
 
 

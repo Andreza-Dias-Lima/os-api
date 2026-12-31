@@ -1,7 +1,14 @@
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
 from src.integrations.event_message import OutboxMessage
+
+
+@dataclass(frozen=True)
+class OutboxQueueSnapshot:
+    counts_by_status: dict[str, int]
+    oldest_pending_at: datetime | None
 
 
 class OutboxProcessingRepository(Protocol):
@@ -11,7 +18,10 @@ class OutboxProcessingRepository(Protocol):
         limit: int,
         lease_seconds: int,
         max_attempts: int
-    ) -> tuple[list[OutboxMessage], int]:
+    ) -> tuple[list[OutboxMessage], int, int]:
+        ...
+
+    def queue_snapshot(self) -> OutboxQueueSnapshot:
         ...
 
     def marcar_como_publicado(

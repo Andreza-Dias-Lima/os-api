@@ -1,12 +1,13 @@
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, or_, update
+from sqlalchemy import and_, func, or_, update
 from sqlalchemy.orm import Session
 
 from src.models.dead_letter_event import DeadLetterEvent
 from src.models.outbox_event import OutboxEvent, OutboxStatus
 from src.integrations.event_message import OutboxMessage
+from src.workers.contracts import OutboxQueueSnapshot
 
 
 class OutboxRepository:
@@ -32,13 +33,37 @@ class OutboxRepository:
             .all()
         )
 
+    def queue_snapshot(self) -> OutboxQueueSnapshot:
+        counts_by_status = dict(
+            self.db.query(
+                OutboxEvent.status,
+                func.count(OutboxEvent.id)
+            )
+            .group_by(OutboxEvent.status)
+            .all()
+        )
+        oldest_pending_at = (
+            self.db.query(func.min(OutboxEvent.created_at))
+            .filter(
+                OutboxEvent.status.in_(
+                    (
+                        OutboxStatus.PENDING,
+                        OutboxStatus.PROCESSING,
+                        OutboxStatus.RETRY_WAIT
+                    )
+                )
+            )
+            .scalar()
+        )
+        return OutboxQueueSnapshot(counts_by_status, oldest_pending_at)
+
     def reivindicar_disponiveis(
         self,
         now: datetime,
         limit: int,
         lease_seconds: int,
         max_attempts: int
-    ) -> tuple[list[OutboxMessage], int]:
+    ) -> tuple[list[OutboxMessage], int, int]:
         stale_before = now - timedelta(seconds=lease_seconds)
         exhausted_processing = and_(
             OutboxEvent.status == OutboxStatus.PROCESSING,
@@ -66,7 +91,7 @@ class OutboxRepository:
         remaining = limit - len(exhausted)
         if remaining == 0:
             self.db.commit()
-            return [], len(exhausted)
+            return [], len(exhausted), len(exhausted)
 
         retryable = and_(
             OutboxEvent.status.in_(
@@ -91,6 +116,10 @@ class OutboxRepository:
             .all()
         )
 
+        expired_lease_count = len(exhausted) + sum(
+            event.status == OutboxStatus.PROCESSING
+            for event in events
+        )
         messages = []
         for event in events:
             token = str(uuid.uuid4())
@@ -110,7 +139,7 @@ class OutboxRepository:
             )
 
         self.db.commit()
-        return messages, len(exhausted)
+        return messages, len(exhausted), expired_lease_count
 
     def _copiar_para_dlq(
         self,

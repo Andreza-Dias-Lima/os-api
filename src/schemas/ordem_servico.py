@@ -12,9 +12,6 @@ DescricaoOrdemServico = Annotated[
 
 
 class CriarOrdemServicoRequest(BaseModel):
-
-    solicitante_id: str
-
     descricao: DescricaoOrdemServico
 
     model_config = ConfigDict(
@@ -46,3 +43,10 @@ class OrdemServicoResponse(BaseModel):
     model_config = ConfigDict(
         from_attributes=True
     )
+
+
+class OrdemServicoPageResponse(BaseModel):
+    items: list[OrdemServicoResponse]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1, le=100)
+    offset: int = Field(ge=0)

@@ -1,0 +1,53 @@
+groups:
+  - name: os-api
+    rules:
+      - alert: OutboxOldestPendingEventTooOld
+        expr: max(os_api_outbox_oldest_pending_age_seconds) > 300
+        labels:
+          severity: warning
+        annotations:
+          summary: "An Outbox event has been pending for more than 5 minutes."
+
+      - alert: OutboxDeadLetterQueueNotEmpty
+        expr: max(os_api_outbox_events{status="DEAD_LETTER"}) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Outbox dead-letter queue contains events."
+
+      - alert: OutboxWorkerUnavailable
+        expr: up{job="outbox-worker"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Outbox worker metrics endpoint has been unavailable for 1 minute."
+
+      - alert: OutboxWorkerHeartbeatStale
+        expr: time() - os_api_outbox_worker_last_heartbeat_timestamp_seconds > 60
+        labels:
+          severity: critical
+        annotations:
+          summary: "The Outbox worker has not completed a poll in more than 1 minute."
+
+      - alert: OutboxPublishFailures
+        expr: sum by (event_type, error_type) (increase(os_api_outbox_publish_failures_total[5m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox publishing failed within the last 5 minutes."
+
+      - alert: OutboxExpiredLeases
+        expr: increase(os_api_outbox_expired_leases_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "An expired Outbox lease was recovered within the last 5 minutes."
+
+      - alert: OutboxProcessingP95TooHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(os_api_outbox_event_processing_seconds_bucket[5m]))) > 30
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox event processing p95 has exceeded 30 seconds."

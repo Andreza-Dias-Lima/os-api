@@ -12,8 +12,10 @@ class OrdemServicoRepositoryPort(Protocol):
 
     def listar_por_solicitante(
         self,
-        solicitante_id: str
-    ) -> list[OrdemServico]:
+        solicitante_id: str,
+        limit: int,
+        offset: int
+    ) -> tuple[list[OrdemServico], int]:
         ...
 
     def buscar_por_id(
@@ -66,7 +68,12 @@ class OrdemServicoUseCase(Protocol):
     ) -> dict[str, object]:
         ...
 
-    def listar(self, solicitante_id: str) -> list[OrdemServico]:
+    def listar(
+        self,
+        solicitante_id: str,
+        limit: int,
+        offset: int
+    ) -> tuple[list[OrdemServico], int]:
         ...
 
     def buscar(

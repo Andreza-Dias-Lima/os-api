@@ -18,10 +18,7 @@ def test_deve_criar_ordem(client):
             "Idempotency-Key": "integration-001",
             "Authorization": f"Bearer {create_access_token('123')}"
         },
-        json={
-            "solicitante_id": "123",
-            "descricao": "Teste integração"
-        }
+        json={"descricao": "Teste integração"}
     )
 
     assert response.status_code == 201
@@ -47,10 +44,7 @@ def test_criacao_persiste_ordem_e_evento_outbox_juntos(
             "X-Correlation-Id": correlation,
             "X-Trace-Id": trace
         },
-        json={
-            "solicitante_id": "123",
-            "descricao": "Teste de outbox transacional"
-        }
+        json={"descricao": "Teste de outbox transacional"}
     )
     order_id = response.json()["id"]
 
@@ -77,22 +71,22 @@ def test_deve_retornar_404_para_solicitante_invalido(client):
             "Idempotency-Key": "integration-002",
             "Authorization": f"Bearer {create_access_token('999')}"
         },
-        json={
-            "solicitante_id": "999",
-            "descricao": "Teste"
-        }
+        json={"descricao": "Teste"}
     )
 
     assert response.status_code == 404
 
     body = response.json()
 
-    assert body["type"] == "/errors/not-found"
+    assert body["type"] == "urn:os-api:problem:requester-not-found"
+    assert body["status"] == 404
+    assert response.headers["content-type"].startswith(
+        "application/problem+json"
+    )
 
 def test_nao_deve_criar_ordem_duplicada(client):
 
     payload = {
-        "solicitante_id": "123",
         "descricao": "Teste Idempotência"
     }
 
@@ -120,7 +114,7 @@ def test_nao_deve_criar_ordem_duplicada(client):
         client.get(
             "/ordens-servico",
             headers={"Authorization": headers["Authorization"]}
-        ).json()
+        ).json()["items"]
     ) == 1
 
 def test_deve_retornar_correlation_id(client):
@@ -131,10 +125,7 @@ def test_deve_retornar_correlation_id(client):
             "Idempotency-Key": "integration-004",
             "Authorization": f"Bearer {create_access_token('123')}"
         },
-        json={
-            "solicitante_id": "123",
-            "descricao": "Teste Correlation"
-        }
+        json={"descricao": "Teste Correlation"}
     )
 
     assert (
@@ -148,10 +139,7 @@ def test_crud_deve_permitir_apenas_os_do_proprietario(client):
     criada = client.post(
         "/ordens-servico",
         headers={**auth, "Idempotency-Key": "crud-001"},
-        json={
-            "solicitante_id": "123",
-            "descricao": "Solicitação original"
-        }
+        json={"descricao": "Solicitação original"}
     )
     assert criada.status_code == 201
     ordem_id = criada.json()["id"]
@@ -160,9 +148,11 @@ def test_crud_deve_permitir_apenas_os_do_proprietario(client):
         f"/ordens-servico/{ordem_id}",
         headers=auth
     ).status_code == 200
-    assert len(client.get("/ordens-servico", headers=auth).json()) == 1
+    page = client.get("/ordens-servico", headers=auth).json()
+    assert page["total"] == 1
+    assert len(page["items"]) == 1
 
-    atualizada = client.put(
+    atualizada = client.patch(
         f"/ordens-servico/{ordem_id}",
         headers=auth,
         json={"descricao": "Descrição atualizada", "version": 1}
@@ -171,7 +161,15 @@ def test_crud_deve_permitir_apenas_os_do_proprietario(client):
     assert atualizada.json()["descricao"] == "Descrição atualizada"
     assert atualizada.json()["version"] == 2
 
-    conflito = client.put(
+    atualizacao_put_depreciado = client.put(
+        f"/ordens-servico/{ordem_id}",
+        headers=auth,
+        json={"descricao": "Atualização via PUT", "version": 2}
+    )
+    assert atualizacao_put_depreciado.status_code == 200
+    assert atualizacao_put_depreciado.json()["version"] == 3
+
+    conflito = client.patch(
         f"/ordens-servico/{ordem_id}",
         headers=auth,
         json={"descricao": "Atualização com versão antiga", "version": 1}
@@ -199,25 +197,40 @@ def test_crud_deve_permitir_apenas_os_do_proprietario(client):
 
 def test_autenticacao_validacao_e_idempotencia_cruzada(client):
     payload = {
-        "solicitante_id": "123",
         "descricao": "Descrição válida"
     }
-    assert client.post(
+    missing_auth = client.post(
         "/ordens-servico",
         headers={"Idempotency-Key": "auth-001"},
         json=payload
-    ).status_code == 401
-    assert client.get(
+    )
+    assert missing_auth.status_code == 401
+    assert missing_auth.headers["content-type"].startswith(
+        "application/problem+json"
+    )
+    assert missing_auth.headers["www-authenticate"] == "Bearer"
+
+    invalid_token = client.get(
         "/ordens-servico",
         headers={"Authorization": "Bearer token-invalido"}
-    ).status_code == 401
+    )
+    assert invalid_token.status_code == 401
+    assert invalid_token.json()["status"] == 401
 
     auth_123 = {"Authorization": f"Bearer {create_access_token('123')}"}
-    assert client.post(
+    extra_field = client.post(
         "/ordens-servico",
         headers={**auth_123, "Idempotency-Key": "auth-002"},
         json={**payload, "solicitante_id": "456"}
-    ).status_code == 403
+    )
+    assert extra_field.status_code == 422
+    assert extra_field.headers["content-type"].startswith(
+        "application/problem+json"
+    )
+    assert extra_field.json()["errors"][0]["location"] == [
+        "body",
+        "solicitante_id"
+    ]
     assert client.post(
         "/ordens-servico",
         headers={**auth_123, "Idempotency-Key": "auth-003"},
@@ -237,15 +250,19 @@ def test_autenticacao_validacao_e_idempotencia_cruzada(client):
         json={**payload, "descricao": "Payload diferente"}
     )
     assert different_payload.status_code == 409
+    assert different_payload.headers["content-type"].startswith(
+        "application/problem+json"
+    )
+    assert (
+        different_payload.json()["type"]
+        == "urn:os-api:problem:idempotency-conflict"
+    )
 
     auth_456 = {"Authorization": f"Bearer {create_access_token('456')}"}
     conflict = client.post(
         "/ordens-servico",
         headers={**auth_456, "Idempotency-Key": "auth-004"},
-        json={
-            "solicitante_id": "456",
-            "descricao": "Outra solicitação"
-        }
+        json={"descricao": "Outra solicitação"}
     )
     assert conflict.status_code == 409
 
@@ -270,7 +287,6 @@ def test_requisicoes_concorrentes_com_mesma_chave_criam_uma_ordem(
         "Idempotency-Key": "concurrent-001"
     }
     payload = {
-        "solicitante_id": "123",
         "descricao": "Requisição concorrente"
     }
 
@@ -292,7 +308,9 @@ def test_requisicoes_concorrentes_com_mesma_chave_criam_uma_ordem(
 
     assert [response.status_code for response in responses] == [201, 201]
     assert responses[0].json() == responses[1].json()
-    assert len(client.get("/ordens-servico", headers=headers).json()) == 1
+    assert len(
+        client.get("/ordens-servico", headers=headers).json()["items"]
+    ) == 1
 
 
 def test_atualizacoes_concorrentes_com_mesma_versao_retornam_conflito(
@@ -303,10 +321,7 @@ def test_atualizacoes_concorrentes_com_mesma_versao_retornam_conflito(
     criada = client.post(
         "/ordens-servico",
         headers={**auth, "Idempotency-Key": "version-001"},
-        json={
-            "solicitante_id": "123",
-            "descricao": "Versão inicial"
-        }
+        json={"descricao": "Versão inicial"}
     )
     ordem_id = criada.json()["id"]
     barrier = Barrier(2)
@@ -325,13 +340,13 @@ def test_atualizacoes_concorrentes_com_mesma_versao_retornam_conflito(
     with TestClient(app) as second_client:
         with ThreadPoolExecutor(max_workers=2) as executor:
             first = executor.submit(
-                client.put,
+                client.patch,
                 f"/ordens-servico/{ordem_id}",
                 headers=auth,
                 json={"descricao": "Alteração A", "version": 1}
             )
             second = executor.submit(
-                second_client.put,
+                second_client.patch,
                 f"/ordens-servico/{ordem_id}",
                 headers=auth,
                 json={"descricao": "Alteração B", "version": 1}
@@ -347,3 +362,88 @@ def test_atualizacoes_concorrentes_com_mesma_versao_retornam_conflito(
         f"/ordens-servico/{ordem_id}",
         headers=auth
     ).json() == resposta_atualizada.json()
+
+
+def test_listagem_paginada_restringe_resultados_ao_solicitante(client):
+    auth = {"Authorization": f"Bearer {create_access_token('123')}"}
+    for index in range(3):
+        response = client.post(
+            "/ordens-servico",
+            headers={
+                **auth,
+                "Idempotency-Key": f"page-{index}"
+            },
+            json={"descricao": f"Ordem {index}"}
+        )
+        assert response.status_code == 201
+
+    page = client.get(
+        "/ordens-servico",
+        params={"limit": 2, "offset": 1},
+        headers=auth
+    )
+
+    assert page.status_code == 200
+    assert page.json()["total"] == 3
+    assert page.json()["limit"] == 2
+    assert page.json()["offset"] == 1
+    assert len(page.json()["items"]) == 2
+    assert all(
+        item["solicitante_id"] == "123"
+        for item in page.json()["items"]
+    )
+
+    invalid_page = client.get(
+        "/ordens-servico",
+        params={"limit": 0},
+        headers=auth
+    )
+    assert invalid_page.status_code == 422
+    assert invalid_page.headers["content-type"].startswith(
+        "application/problem+json"
+    )
+
+
+def test_openapi_documenta_contrato_e_erros_problem_details(client):
+    schema = client.get("/openapi.json").json()
+    create_operation = schema["paths"]["/ordens-servico"]["post"]
+    list_operation = schema["paths"]["/ordens-servico"]["get"]
+    update_operations = schema["paths"]["/ordens-servico/{ordem_id}"]
+
+    request_schema_ref = (
+        create_operation["requestBody"]["content"]["application/json"]
+        ["schema"]["$ref"]
+    )
+    request_schema_name = request_schema_ref.rsplit("/", 1)[-1]
+    request_fields = schema["components"]["schemas"][request_schema_name][
+        "properties"
+    ]
+    assert "descricao" in request_fields
+    assert "solicitante_id" not in request_fields
+
+    idempotency_header = next(
+        parameter for parameter in create_operation["parameters"]
+        if parameter["name"].lower() == "idempotency-key"
+    )
+    assert "mesmo corpo" in idempotency_header["description"]
+    assert "409" in create_operation["responses"]
+    assert "application/problem+json" in (
+        create_operation["responses"]["409"]["content"]
+    )
+
+    assert "limit" in {
+        parameter["name"] for parameter in list_operation["parameters"]
+    }
+    assert "offset" in {
+        parameter["name"] for parameter in list_operation["parameters"]
+    }
+    assert (
+        list_operation["responses"]["200"]["content"]["application/json"]
+        ["schema"]["$ref"].endswith("OrdemServicoPageResponse")
+    )
+    assert (
+        "application/problem+json"
+        in create_operation["responses"]["422"]["content"]
+    )
+    assert update_operations["patch"]["responses"]["409"]
+    assert update_operations["put"]["deprecated"] is True

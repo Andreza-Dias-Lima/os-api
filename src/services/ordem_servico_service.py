@@ -15,6 +15,7 @@ from src.services.contracts import (
 )
 from src.observability.correlation import correlation_id, trace_id
 from src.observability.logger import logger
+from src.observability.tracing import inject_trace_context
 
 class OrdemServicoService:
     def __init__(
@@ -66,6 +67,7 @@ class OrdemServicoService:
             payload={
                 "correlation_id": correlation_id.get(),
                 "trace_id": trace_id.get(),
+                "trace_context": inject_trace_context(),
                 "ordem_id": ordem.id,
                 "solicitante_id": ordem.solicitante_id,
                 "status": ordem.status
@@ -119,9 +121,16 @@ class OrdemServicoService:
             raise IdempotencyConflictException()
         return resposta
 
-    def listar(self, solicitante_id: str) -> list[OrdemServico]:
+    def listar(
+        self,
+        solicitante_id: str,
+        limit: int,
+        offset: int
+    ) -> tuple[list[OrdemServico], int]:
         return self.repository.listar_por_solicitante(
-            solicitante_id
+            solicitante_id,
+            limit,
+            offset
         )
 
     def buscar(

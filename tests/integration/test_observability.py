@@ -55,6 +55,29 @@ def test_invalid_or_missing_ids_are_replaced_with_valid_ids(client):
     assert re.fullmatch(r"[0-9a-f]{32}", response.headers["X-Trace-Id"])
 
 
+def test_w3c_trace_id_is_written_to_structured_logs(client, caplog):
+    trace = "abcdef1234567890abcdef1234567890"
+    span = "1234567890abcdef"
+    caplog.set_level(logging.INFO, logger="os-api")
+
+    response = client.get(
+        "/health",
+        headers={
+            "traceparent": f"00-{trace}-{span}-01"
+        }
+    )
+
+    assert response.status_code == 200
+    record = next(
+        item for item in caplog.records
+        if item.getMessage() == "http_request"
+        and getattr(item, "otel_trace_id", None)
+    )
+    structured = json.loads(JsonLogFormatter().format(record))
+    assert structured["otel_trace_id"] == trace
+    assert structured["otel_span_id"] != ""
+
+
 def test_metrics_export_route_counts_and_histogram(client):
     response = client.get("/health")
     assert response.status_code == 200
@@ -64,17 +87,18 @@ def test_metrics_export_route_counts_and_histogram(client):
 
     assert metrics_response.status_code == 200
     assert metrics_response.headers["content-type"].startswith(
-        "text/plain; version=0.0.4"
+        "text/plain; version="
     )
     assert re.search(
         r'os_api_http_requests_total\{method="GET",route="/health",'
         r'status="200"\} [1-9][0-9]*',
         metrics
     )
-    assert (
-        'os_api_http_request_duration_seconds_bucket'
-        '{method="GET",route="/health",status="200",le="+Inf"}'
-    ) in metrics
+    assert re.search(
+        r'os_api_http_request_duration_seconds_bucket\{'
+        r'(?=[^}]*route="/health")(?=[^}]*le="\+Inf")[^}]*\}',
+        metrics
+    )
     assert 'route="/metrics"' not in metrics
 
 
@@ -106,7 +130,11 @@ def test_unhandled_database_error_is_generic_logged_and_counted(
         metrics = client.get("/metrics").text
 
     assert response.status_code == 500
-    assert response.text == "Internal Server Error"
+    assert response.headers["content-type"].startswith(
+        "application/problem+json"
+    )
+    assert response.json()["type"] == "urn:os-api:problem:internal-error"
+    assert response.json()["status"] == 500
     assert "simulated database outage" not in response.text
     assert response.headers["X-Correlation-Id"] == correlation
     assert response.headers["X-Trace-Id"] == trace

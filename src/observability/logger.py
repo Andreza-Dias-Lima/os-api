@@ -2,6 +2,8 @@ import json
 import logging
 from datetime import UTC, datetime
 
+from opentelemetry import trace
+
 from src.observability.correlation import correlation_id, trace_id
 
 
@@ -9,6 +11,13 @@ class RequestContextFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         record.correlation_id = correlation_id.get()
         record.trace_id = trace_id.get()
+        span_context = trace.get_current_span().get_span_context()
+        record.otel_trace_id = (
+            f"{span_context.trace_id:032x}" if span_context.is_valid else ""
+        )
+        record.otel_span_id = (
+            f"{span_context.span_id:016x}" if span_context.is_valid else ""
+        )
         return True
 
 
@@ -23,7 +32,9 @@ class JsonLogFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
             "correlation_id": getattr(record, "correlation_id", ""),
-            "trace_id": getattr(record, "trace_id", "")
+            "trace_id": getattr(record, "trace_id", ""),
+            "otel_trace_id": getattr(record, "otel_trace_id", ""),
+            "otel_span_id": getattr(record, "otel_span_id", "")
         }
         field_names = {
             "http_method": "method",

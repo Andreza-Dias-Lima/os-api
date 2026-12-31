@@ -22,14 +22,25 @@ class OrdemServicoRepository:
 
     def listar_por_solicitante(
         self,
-        solicitante_id: str
-    ):
-        return (
-            self.db.query(OrdemServico)
-            .filter(OrdemServico.solicitante_id == solicitante_id)
-            .order_by(OrdemServico.criado_em.desc())
+        solicitante_id: str,
+        limit: int,
+        offset: int
+    ) -> tuple[list[OrdemServico], int]:
+        query = self.db.query(OrdemServico).filter(
+            OrdemServico.solicitante_id == solicitante_id
+        )
+        total = query.count()
+        orders = (
+            query
+            .order_by(
+                OrdemServico.criado_em.desc(),
+                OrdemServico.id.desc()
+            )
+            .offset(offset)
+            .limit(limit)
             .all()
         )
+        return orders, total
 
     def buscar_por_id(
         self,

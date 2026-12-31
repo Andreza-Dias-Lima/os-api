@@ -2,12 +2,12 @@ import re
 import time
 import uuid
 
-from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from src.middlewares.exception_handler import create_problem_response
 from src.observability.correlation import correlation_id, trace_id
 from src.observability.logger import logger
-from src.observability.metrics import http_metrics
+from src.observability.metrics import observe_http_request
 
 
 _CORRELATION_ID = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
@@ -99,9 +99,12 @@ class ObservabilityMiddleware:
                 )
                 if response_started:
                     raise
-                response = PlainTextResponse(
-                    "Internal Server Error",
-                    status_code=500
+                response = create_problem_response(
+                    status_code=500,
+                    problem_type="urn:os-api:problem:internal-error",
+                    title="Erro interno",
+                    detail="Ocorreu um erro interno ao processar a solicitação.",
+                    instance=scope.get("path", "/")
                 )
                 await response(scope, receive, send_with_trace_headers)
             else:
@@ -126,7 +129,12 @@ class ObservabilityMiddleware:
         method = scope.get("method", "UNKNOWN")
         route = _route_template(scope)
         if record_metrics:
-            http_metrics.observe(method, route, status_code, duration_seconds)
+            observe_http_request(
+                method,
+                route,
+                status_code,
+                duration_seconds
+            )
         fields = {
             "http_method": method,
             "http_route": route,

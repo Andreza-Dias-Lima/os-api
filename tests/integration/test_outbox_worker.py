@@ -320,3 +320,68 @@ def test_lease_expirado_no_limite_de_tentativas_vai_para_dlq(
     assert result["dead_lettered"] == 1
     assert event.status == OutboxStatus.DEAD_LETTER
     assert event.attempt_count == MAX_ATTEMPTS
+
+
+def test_snapshot_da_fila_contabiliza_status_e_eventos_pendentes(
+    session_factory
+):
+    created_at = datetime(2026, 12, 30, 12, 0, 0)
+    events = [
+        (OutboxStatus.PENDING, created_at),
+        (OutboxStatus.RETRY_WAIT, created_at + timedelta(minutes=1)),
+        (OutboxStatus.PROCESSING, created_at + timedelta(minutes=2)),
+        (OutboxStatus.PUBLISHED, created_at - timedelta(minutes=2)),
+        (OutboxStatus.DEAD_LETTER, created_at - timedelta(minutes=3))
+    ]
+    with session_factory() as db:
+        db.add_all(
+            OutboxEvent(
+                event_type="OS_CREATED",
+                payload={},
+                status=status,
+                created_at=event_created_at
+            )
+            for status, event_created_at in events
+        )
+        db.commit()
+
+        snapshot = OutboxRepository(db).queue_snapshot()
+
+    assert snapshot.counts_by_status == {
+        OutboxStatus.PENDING: 1,
+        OutboxStatus.RETRY_WAIT: 1,
+        OutboxStatus.PROCESSING: 1,
+        OutboxStatus.PUBLISHED: 1,
+        OutboxStatus.DEAD_LETTER: 1
+    }
+    assert snapshot.oldest_pending_at == created_at
+
+
+def test_repositorio_informa_leases_expirados_recuperados(
+    session_factory
+):
+    event_id = create_event(session_factory)
+    now = datetime(2026, 12, 30, 12, 0, 0)
+    with session_factory() as db:
+        event = db.get(OutboxEvent, event_id)
+        event.status = OutboxStatus.PROCESSING
+        event.attempt_count = 1
+        event.processing_started_at = now - timedelta(
+            seconds=PROCESSING_LEASE_SECONDS + 1
+        )
+        event.processing_token = "expired-claim"
+        db.commit()
+
+    with session_factory() as db:
+        messages, recovered_to_dlq, expired_leases = (
+            OutboxRepository(db).reivindicar_disponiveis(
+                now=now,
+                limit=100,
+                lease_seconds=PROCESSING_LEASE_SECONDS,
+                max_attempts=MAX_ATTEMPTS
+            )
+        )
+
+    assert len(messages) == 1
+    assert recovered_to_dlq == 0
+    assert expired_leases == 1

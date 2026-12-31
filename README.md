@@ -29,7 +29,7 @@ Inicie as migrações e a API:
 
 ```bash
 alembic upgrade head
-uvicorn src.main:app --reload
+uvicorn src.main:app --reload --host 0.0.0.0
 ```
 
 A documentação interativa está em <http://127.0.0.1:8000/docs>.
@@ -41,12 +41,34 @@ Todas as rotas de ordens exigem um JWT válido. O campo `sub` identifica o solic
 | Método | Rota | Ação |
 | --- | --- | --- |
 | `POST` | `/ordens-servico` | Cria uma ordem; exige `Idempotency-Key` |
-| `GET` | `/ordens-servico` | Lista as ordens do solicitante |
+| `GET` | `/ordens-servico` | Lista ordens com `limit` e `offset` |
 | `GET` | `/ordens-servico/{id}` | Consulta uma ordem |
-| `PUT` | `/ordens-servico/{id}` | Atualiza uma ordem |
+| `PATCH` | `/ordens-servico/{id}` | Atualiza a descrição e exige a versão atual |
+| `PUT` | `/ordens-servico/{id}` | Rota depreciada; use `PATCH` |
 | `DELETE` | `/ordens-servico/{id}` | Exclui uma ordem |
 
+O solicitante é obtido do JWT; o corpo de criação contém apenas `descricao`.
+Repetir a mesma `Idempotency-Key` com o mesmo corpo reproduz a resposta;
+reutilizá-la com dados diferentes retorna `409`. Erros usam Problem Details.
+
 `GET /health` verifica a API; `GET /db-check`, o banco; e `GET /metrics` expõe métricas Prometheus.
+
+## Observabilidade local
+
+`docker compose up -d` também inicia Prometheus e Jaeger:
+
+- Prometheus: <http://localhost:9090> (métricas e alertas)
+- Jaeger: <http://localhost:16686> (traces)
+
+Configure `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317` no `.env` para
+enviar traces à Jaeger. Execute o worker em outro terminal:
+
+```bash
+python -m src.workers.outbox_worker
+```
+
+O worker expõe métricas na porta `8001`; a API, na `8000`.
+Restrinja essas portas e os painéis em ambientes públicos.
 
 ## Arquitetura
 
@@ -56,12 +78,4 @@ API, serviço e worker dependem de contratos (`Protocol`). Os provedores injetam
 
 ```bash
 python -m pytest
-```
-
-## Processador de eventos
-
-Execute o processador Outbox em outro terminal:
-
-```bash
-python -m src.workers.outbox_worker
 ```

@@ -39,5 +39,5 @@ class IdempotencyKey(Base):
 
     criado_em: Mapped[datetime] = mapped_column(
         DateTime,
-        default=datetime.now(UTC)
+        default=lambda: datetime.now(UTC)
     )

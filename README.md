@@ -179,6 +179,7 @@ flowchart TD
 ## 📬 Outbox Pattern
 
 Para garantir a consistência transacional ao notificar outros sistemas, o **Outbox Pattern** é utilizado. A criação da Ordem de Serviço e do registro do evento ocorrem dentro da **mesma transação do banco de dados**.
+Execute o worker em um processo separado com `python -m src.workers.outbox_worker`. O publicador de demonstração pode ser substituído pelo transporte do broker utilizado no ambiente.
 
 ### Fluxo do Outbox
 ```mermaid
@@ -202,8 +203,13 @@ flowchart TD
 ```
 
 ### Status do Evento no Banco
-* **Antes do envio:** `published = false`
-* **Após envio:** `published = true`
+* `PENDING`: aguardando envio.
+* `PROCESSING`: reivindicado por um worker; leases expiradas podem ser retomadas.
+* `RETRY_WAIT`: falha transitória com próxima tentativa agendada.
+* `PUBLISHED`: confirmado pelo publicador.
+* `DEAD_LETTER`: limite de cinco tentativas atingido; evento copiado para `dead_letter_events`.
+
+O backoff exponencial agenda tentativas em 1, 2, 4 e 8 segundos (limitado a 60 segundos). O consumidor registra `event_id` em `processed_events` na mesma transação do handler para ignorar entregas duplicadas. Para efeitos em outro serviço, o handler também deve usar o ID do evento como chave idempotente do destino.
 
 ---
 
@@ -233,6 +239,8 @@ Tabelas principais gerenciadas pelo **Alembic**:
 * `ordens_servico`
 * `idempotency_keys`
 * `outbox_events`
+* `dead_letter_events`
+* `processed_events`
 * `alembic_version`
 
 ---

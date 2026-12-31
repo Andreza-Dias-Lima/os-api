@@ -4,6 +4,8 @@ from threading import Barrier
 from fastapi.testclient import TestClient
 
 from src.main import app
+from src.models.ordem_servico import OrdemServico
+from src.models.outbox_event import OutboxEvent
 from src.repositories.ordem_servico_repository import OrdemServicoRepository
 from tests.conftest import create_access_token
 
@@ -29,6 +31,35 @@ def test_deve_criar_ordem(client):
     assert body["status"] == "CRIADA"
     assert body["solicitante_id"] == "123"
     assert body["version"] == 1
+
+
+def test_criacao_persiste_ordem_e_evento_outbox_juntos(
+    client,
+    test_session_factory
+):
+    response = client.post(
+        "/ordens-servico",
+        headers={
+            "Idempotency-Key": "outbox-atomic-001",
+            "Authorization": f"Bearer {create_access_token('123')}"
+        },
+        json={
+            "solicitante_id": "123",
+            "descricao": "Teste de outbox transacional"
+        }
+    )
+    order_id = response.json()["id"]
+
+    with test_session_factory() as db:
+        order = db.get(OrdemServico, order_id)
+        events = db.query(OutboxEvent).all()
+
+    assert response.status_code == 201
+    assert order is not None
+    assert len(events) == 1
+    assert events[0].payload["ordem_id"] == order_id
+    assert events[0].status == "PENDING"
+
 
 def test_deve_retornar_404_para_solicitante_invalido(client):
 

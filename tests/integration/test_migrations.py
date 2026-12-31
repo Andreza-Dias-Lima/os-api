@@ -39,6 +39,26 @@ def test_upgrade_head_creates_all_required_tables(tmp_path):
                 "published",
                 "created_at",
                 "published_at",
+                "status",
+                "attempt_count",
+                "next_attempt_at",
+                "processing_started_at",
+                "processing_token",
+                "last_error",
+                "dead_lettered_at",
+            },
+            "dead_letter_events": {
+                "event_id",
+                "event_type",
+                "payload",
+                "attempt_count",
+                "last_error",
+                "original_created_at",
+                "dead_lettered_at",
+            },
+            "processed_events": {
+                "event_id",
+                "processed_at",
             },
         }
 
@@ -116,5 +136,36 @@ def test_version_migration_initializes_existing_orders(tmp_path):
                 )
             ).scalar_one()
         assert version == 1
+    finally:
+        engine.dispose()
+
+
+def test_outbox_migration_preserves_already_published_events(tmp_path):
+    database_url = f"sqlite:///{(tmp_path / 'outbox-state-test.db').as_posix()}"
+    config = migration_config(database_url)
+    command.upgrade(config, "9a30ce4f6b27")
+
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO outbox_events "
+                    "(id, event_type, payload, published, created_at, published_at) "
+                    "VALUES ('legacy-event', 'OS_CREATED', '{}', TRUE, "
+                    "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                )
+            )
+
+        command.upgrade(config, "head")
+
+        with engine.connect() as connection:
+            event = connection.execute(
+                text(
+                    "SELECT status, attempt_count FROM outbox_events "
+                    "WHERE id = 'legacy-event'"
+                )
+            ).one()
+        assert tuple(event) == ("PUBLISHED", 0)
     finally:
         engine.dispose()

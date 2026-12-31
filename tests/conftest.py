@@ -13,6 +13,8 @@ from src.main import app
 from src.models.idempotency_key import IdempotencyKey
 from src.models.ordem_servico import OrdemServico
 from src.models.outbox_event import OutboxEvent
+from src.models.dead_letter_event import DeadLetterEvent
+from src.models.processed_event import ProcessedEvent
 
 
 TEST_JWT_SECRET = "test-secret-key-that-is-at-least-32-bytes"
@@ -30,16 +32,23 @@ def create_access_token(solicitante_id: str) -> str:
 
 
 @pytest.fixture
-def client(monkeypatch, tmp_path):
+def test_session_factory(tmp_path):
     engine = create_engine(
         f"sqlite:///{(tmp_path / 'api-test.db').as_posix()}",
         connect_args={"check_same_thread": False, "timeout": 30}
     )
     Base.metadata.create_all(engine)
     test_session = sessionmaker(bind=engine)
+    yield test_session
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+@pytest.fixture
+def client(monkeypatch, test_session_factory):
 
     def override_get_db():
-        db = test_session()
+        db = test_session_factory()
         try:
             yield db
         finally:
@@ -52,5 +61,3 @@ def client(monkeypatch, tmp_path):
             yield test_client
     finally:
         app.dependency_overrides.clear()
-        Base.metadata.drop_all(engine)
-        engine.dispose()

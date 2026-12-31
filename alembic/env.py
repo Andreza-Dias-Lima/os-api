@@ -9,6 +9,8 @@ from src.database.base import Base
 from src.models.ordem_servico import OrdemServico
 from src.models.idempotency_key import IdempotencyKey
 from src.models.outbox_event import OutboxEvent
+from src.models.dead_letter_event import DeadLetterEvent
+from src.models.processed_event import ProcessedEvent
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

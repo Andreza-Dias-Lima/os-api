@@ -4,6 +4,7 @@ import re
 
 from fastapi.testclient import TestClient
 
+from src.api.dependencies import get_database_health_check
 from src.main import app
 from src.observability.logger import JsonLogFormatter
 
@@ -81,10 +82,15 @@ def test_unhandled_database_error_is_generic_logged_and_counted(
     monkeypatch,
     caplog
 ):
-    def fail_connect():
-        raise RuntimeError("simulated database outage")
+    class UnavailableDatabaseHealthCheck:
+        def check(self):
+            raise RuntimeError("simulated database outage")
 
-    monkeypatch.setattr("src.main.engine.connect", fail_connect)
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_database_health_check,
+        UnavailableDatabaseHealthCheck
+    )
     caplog.set_level(logging.ERROR, logger="os-api")
     correlation = "integration-db-failure"
     trace = "1234567890abcdef1234567890abcdef"

@@ -27,7 +27,7 @@ pre{background:#fff;border:1px solid #E2E8F0;padding:16px;border-radius:8px}
 <div class="counter"><span id="current">1</span>/<span id="total"></span></div>
 <section class="slide active cover"><h1>API de Ordens de Serviço</h1><p>API com FastAPI e PostgreSQL, idempotência, padrão Outbox e rastreamento.</p></section>
 <section class="slide"><h2>Objetivos</h2><ul><li>Evitar ordens duplicadas</li><li>Manter dados e eventos consistentes</li><li>Publicar eventos com segurança</li><li>Rastrear operações</li></ul></section>
-<section class="slide"><h2>Arquitetura</h2><pre>Cliente → API → Serviço → Repositórios → PostgreSQL → Outbox → Processador</pre></section>
+<section class="slide"><h2>Arquitetura</h2><pre>Cliente → API → Serviço → Contratos → Adaptadores → PostgreSQL</pre><p>Os provedores montam as implementações. Repositórios e entidades usam SQLAlchemy; os eventos seguem pelo Outbox até o processador.</p></section>
 <section class="slide"><h2>Banco de dados</h2><p>O PostgreSQL armazena as ordens, as chaves de idempotência e os eventos.</p><ul><li>ordens_servico</li><li>idempotency_keys</li><li>outbox_events</li></ul></section>
 <section class="slide"><h2>Teorema CAP</h2><p>Durante uma partição de rede, priorizamos a consistência.</p><p>Algumas operações podem ficar indisponíveis até a conexão voltar.</p></section>
 <section class="slide"><h2>Idempotência</h2><p>A mesma chave e os mesmos dados retornam a mesma resposta, sem criar outra ordem.</p></section>

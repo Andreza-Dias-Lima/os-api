@@ -48,6 +48,10 @@ Todas as rotas de ordens exigem um JWT válido. O campo `sub` identifica o solic
 
 `GET /health` verifica a API; `GET /db-check`, o banco; e `GET /metrics` expõe métricas Prometheus.
 
+## Arquitetura
+
+API, serviço e worker dependem de contratos (`Protocol`). Os provedores injetam implementações concretas. Repositórios e entidades continuam usando SQLAlchemy.
+
 ## Testes
 
 ```bash

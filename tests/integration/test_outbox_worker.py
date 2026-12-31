@@ -53,6 +53,10 @@ def load_event(session_factory, event_id):
         return db.get(OutboxEvent, event_id)
 
 
+def repository_factory(session_factory):
+    return lambda: OutboxRepository(session_factory())
+
+
 class FailsOncePublisher:
     def __init__(self):
         self.calls = 0
@@ -86,8 +90,9 @@ def test_indisponibilidade_transitoria_recupera_publicacao(
     current_time = [datetime(2026, 12, 30, 12, 0, 0)]
     clock = lambda: current_time[0]
     publisher = FailsOncePublisher()
+    create_repository = repository_factory(session_factory)
 
-    first_run = processar_outbox(publisher, session_factory, clock)
+    first_run = processar_outbox(publisher, create_repository, clock)
     event = load_event(session_factory, event_id)
     failure_log = next(
         record for record in caplog.records
@@ -104,7 +109,7 @@ def test_indisponibilidade_transitoria_recupera_publicacao(
     assert event.last_error == "broker indisponível"
 
     current_time[0] = event.next_attempt_at
-    second_run = processar_outbox(publisher, session_factory, clock)
+    second_run = processar_outbox(publisher, create_repository, clock)
     event = load_event(session_factory, event_id)
 
     assert second_run["published"] == 1
@@ -119,11 +124,12 @@ def test_falhas_persistentes_encaminham_evento_para_dlq(session_factory):
     event_id = create_event(session_factory)
     current_time = [datetime(2026, 12, 30, 12, 0, 0)]
     clock = lambda: current_time[0]
+    create_repository = repository_factory(session_factory)
 
     for attempt in range(MAX_ATTEMPTS):
         result = processar_outbox(
             UnavailablePublisher(),
-            session_factory,
+            create_repository,
             clock
         )
         event = load_event(session_factory, event_id)
@@ -164,9 +170,10 @@ def test_falha_inesperada_e_logada_e_deixa_lease_para_recuperacao(
         session_factory,
         {"correlation_id": correlation, "trace_id": trace}
     )
+    create_repository = repository_factory(session_factory)
 
     with pytest.raises(RuntimeError, match="unexpected publisher failure"):
-        processar_outbox(CrashingPublisher(), session_factory)
+        processar_outbox(CrashingPublisher(), create_repository)
 
     event = load_event(session_factory, event_id)
     record = next(
@@ -274,7 +281,11 @@ def test_worker_recupera_lease_expirado_sem_exceder_tentativas(
         db.commit()
 
     publisher = FailsOncePublisher()
-    result = processar_outbox(publisher, session_factory, lambda: now)
+    result = processar_outbox(
+        publisher,
+        repository_factory(session_factory),
+        lambda: now
+    )
     event = load_event(session_factory, event_id)
 
     assert result["retry_wait"] == 1
@@ -299,7 +310,11 @@ def test_lease_expirado_no_limite_de_tentativas_vai_para_dlq(
         db.commit()
 
     publisher = UnavailablePublisher()
-    result = processar_outbox(publisher, session_factory, lambda: now)
+    result = processar_outbox(
+        publisher,
+        repository_factory(session_factory),
+        lambda: now
+    )
     event = load_event(session_factory, event_id)
 
     assert result["dead_lettered"] == 1

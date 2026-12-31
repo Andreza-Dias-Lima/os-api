@@ -16,7 +16,7 @@ class IdempotencyRepository:
     def buscar_por_chave(
         self,
         chave: str
-    ):
+    ) -> IdempotencyKey | None:
 
         return (
             self.db.query(
@@ -31,5 +31,5 @@ class IdempotencyRepository:
     def salvar(
         self,
         registro: IdempotencyKey
-    ):
+    ) -> None:
         self.db.add(registro)

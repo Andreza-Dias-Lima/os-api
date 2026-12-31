@@ -2,19 +2,15 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from time import sleep
 
-from sqlalchemy.orm import Session
-
-from src.database.session import SessionLocal
 from src.integrations.event_message import OutboxMessage
 from src.integrations.event_publisher import (
-    ConsoleEventPublisher,
     EventPublishError,
     EventPublisher
 )
 from src.models.outbox_event import OutboxStatus
 from src.observability.correlation import correlation_id, trace_id
 from src.observability.logger import logger
-from src.repositories.outbox_repository import OutboxRepository
+from src.workers.contracts import OutboxRepositoryFactory
 
 
 MAX_ATTEMPTS = 5
@@ -29,11 +25,11 @@ def _utc_now() -> datetime:
 
 
 def processar_outbox(
-    publisher: EventPublisher | None = None,
-    session_factory: Callable[[], Session] = SessionLocal,
+    publisher: EventPublisher,
+    repository_factory: OutboxRepositoryFactory,
     clock: Callable[[], datetime] = _utc_now
 ) -> dict[str, int]:
-    db = session_factory()
+    repository = repository_factory()
     stats = {
         "published": 0,
         "retry_wait": 0,
@@ -42,9 +38,6 @@ def processar_outbox(
     }
 
     try:
-        repository = OutboxRepository(db)
-        if publisher is None:
-            publisher = ConsoleEventPublisher()
         messages, recovered_to_dlq = repository.reivindicar_disponiveis(
             now=clock(),
             limit=BATCH_SIZE,
@@ -134,7 +127,7 @@ def processar_outbox(
 
         return stats
     finally:
-        db.close()
+        repository.close()
 
 
 def _event_context(message: OutboxMessage, key: str) -> str:
@@ -142,11 +135,23 @@ def _event_context(message: OutboxMessage, key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def executar_worker(intervalo_segundos: int = 1) -> None:
+def executar_worker(
+    publisher: EventPublisher,
+    repository_factory: OutboxRepositoryFactory,
+    intervalo_segundos: int = 1
+) -> None:
     while True:
-        processar_outbox()
+        processar_outbox(publisher, repository_factory)
         sleep(intervalo_segundos)
 
 
 if __name__ == "__main__":
-    executar_worker()
+    from src.workers.dependencies import (
+        get_event_publisher,
+        get_outbox_repository
+    )
+
+    executar_worker(
+        publisher=get_event_publisher(),
+        repository_factory=get_outbox_repository
+    )

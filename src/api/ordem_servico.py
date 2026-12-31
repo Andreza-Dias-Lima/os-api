@@ -15,10 +15,7 @@ from src.schemas.ordem_servico import (
     CriarOrdemServicoRequest,
     OrdemServicoResponse
 )
-
-from src.services.ordem_servico_service import (
-    OrdemServicoService
-)
+from src.services.contracts import OrdemServicoUseCase
 
 router = APIRouter(
     prefix="/ordens-servico",
@@ -35,7 +32,7 @@ def criar_ordem_servico(
     request: CriarOrdemServicoRequest,
     idempotency_key: str = Header(..., min_length=1, max_length=255),
     solicitante_autenticado: str = Depends(get_current_solicitante),
-    service: OrdemServicoService = Depends(get_ordem_servico_service)
+    service: OrdemServicoUseCase = Depends(get_ordem_servico_service)
 ):
     if request.solicitante_id != solicitante_autenticado:
         raise HTTPException(
@@ -53,7 +50,7 @@ def criar_ordem_servico(
 @router.get("", response_model=list[OrdemServicoResponse])
 def listar_ordens_servico(
     solicitante_id: str = Depends(get_current_solicitante),
-    service: OrdemServicoService = Depends(get_ordem_servico_service)
+    service: OrdemServicoUseCase = Depends(get_ordem_servico_service)
 ):
     return service.listar(solicitante_id)
 
@@ -62,7 +59,7 @@ def listar_ordens_servico(
 def buscar_ordem_servico(
     ordem_id: str,
     solicitante_id: str = Depends(get_current_solicitante),
-    service: OrdemServicoService = Depends(get_ordem_servico_service)
+    service: OrdemServicoUseCase = Depends(get_ordem_servico_service)
 ):
     ordem = service.buscar(ordem_id, solicitante_id)
     if ordem is None:
@@ -78,7 +75,7 @@ def atualizar_ordem_servico(
     ordem_id: str,
     request: AtualizarOrdemServicoRequest,
     solicitante_id: str = Depends(get_current_solicitante),
-    service: OrdemServicoService = Depends(get_ordem_servico_service)
+    service: OrdemServicoUseCase = Depends(get_ordem_servico_service)
 ):
     ordem = service.atualizar(
         ordem_id,
@@ -98,7 +95,7 @@ def atualizar_ordem_servico(
 def excluir_ordem_servico(
     ordem_id: str,
     solicitante_id: str = Depends(get_current_solicitante),
-    service: OrdemServicoService = Depends(get_ordem_servico_service)
+    service: OrdemServicoUseCase = Depends(get_ordem_servico_service)
 ):
     excluida = service.excluir(ordem_id, solicitante_id)
     if not excluida:

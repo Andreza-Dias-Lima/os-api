@@ -1,8 +1,9 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import Response
-from sqlalchemy import text
 
+from src.api.dependencies import get_database_health_check
 from src.api.ordem_servico import router
+from src.database.contracts import DatabaseHealthCheck
 from src.exceptions.concurrent_update import (
     ConcurrentUpdateException
 )
@@ -12,7 +13,6 @@ from src.exceptions.idempotency_conflict import (
 from src.exceptions.not_found import (
     NotFoundException
 )
-from src.database.session import engine
 from src.middlewares.exception_handler import (
     chave_idempotente_em_conflito,
     ordem_alterada_concorrente,
@@ -46,10 +46,13 @@ def health():
 
 
 @app.get("/db-check")
-def db_check():
-    with engine.connect() as conn:
-        result = conn.execute(text("SELECT 1"))
-        return {"database": "connected", "result": result.scalar()}
+def db_check(
+    health_check: DatabaseHealthCheck = Depends(get_database_health_check)
+):
+    return {
+        "database": "connected",
+        "result": health_check.check()
+    }
 
 
 @app.get("/metrics", include_in_schema=False)

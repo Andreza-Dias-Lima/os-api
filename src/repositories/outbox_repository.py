@@ -14,6 +14,9 @@ class OutboxRepository:
     def __init__(self, db: Session):
         self.db = db
 
+    def close(self) -> None:
+        self.db.close()
+
     def criar(self, evento: OutboxEvent) -> OutboxEvent:
         self.db.add(evento)
         return evento

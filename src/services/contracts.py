@@ -55,3 +55,35 @@ class UnitOfWork(Protocol):
 
     def rollback(self) -> None:
         ...
+
+
+class OrdemServicoUseCase(Protocol):
+    def criar(
+        self,
+        solicitante_id: str,
+        descricao: str,
+        idempotency_key: str
+    ) -> dict[str, object]:
+        ...
+
+    def listar(self, solicitante_id: str) -> list[OrdemServico]:
+        ...
+
+    def buscar(
+        self,
+        ordem_id: str,
+        solicitante_id: str
+    ) -> OrdemServico | None:
+        ...
+
+    def atualizar(
+        self,
+        ordem_id: str,
+        solicitante_id: str,
+        expected_version: int,
+        descricao: str
+    ) -> OrdemServico | None:
+        ...
+
+    def excluir(self, ordem_id: str, solicitante_id: str) -> bool:
+        ...

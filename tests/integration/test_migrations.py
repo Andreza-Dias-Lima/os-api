@@ -23,6 +23,7 @@ def test_upgrade_head_creates_all_required_tables(tmp_path):
                 "descricao",
                 "status",
                 "criado_em",
+                "version",
             },
             "idempotency_keys": {
                 "id",
@@ -47,6 +48,12 @@ def test_upgrade_head_creates_all_required_tables(tmp_path):
                 column["name"] for column in inspector.get_columns(table_name)
             }
             assert columns.issubset(actual_columns)
+        assert any(
+            constraint["column_names"] == ["chave"]
+            for constraint in inspector.get_unique_constraints(
+                "idempotency_keys"
+            )
+        )
     finally:
         engine.dispose()
 
@@ -71,11 +78,43 @@ def test_upgrade_repairs_ordens_servico_missing_from_existing_database(tmp_path)
             "descricao",
             "status",
             "criado_em",
+            "version",
         }.issubset(
             {
                 column["name"]
                 for column in inspector.get_columns("ordens_servico")
             }
         )
+    finally:
+        engine.dispose()
+
+
+def test_version_migration_initializes_existing_orders(tmp_path):
+    database_url = f"sqlite:///{(tmp_path / 'version-test.db').as_posix()}"
+    config = migration_config(database_url)
+    command.upgrade(config, "d3a6c7e4f911")
+
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO ordens_servico "
+                    "(id, solicitante_id, descricao, status, criado_em) "
+                    "VALUES ('legacy-id', '123', 'Descrição legada', "
+                    "'CRIADA', CURRENT_TIMESTAMP)"
+                )
+            )
+
+        command.upgrade(config, "head")
+
+        with engine.connect() as connection:
+            version = connection.execute(
+                text(
+                    "SELECT version FROM ordens_servico "
+                    "WHERE id = 'legacy-id'"
+                )
+            ).scalar_one()
+        assert version == 1
     finally:
         engine.dispose()

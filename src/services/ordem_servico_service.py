@@ -1,6 +1,8 @@
 from datetime import datetime
 from datetime import UTC
 
+from sqlalchemy.exc import IntegrityError
+
 from src.models.ordem_servico import OrdemServico
 
 from src.models.idempotency_key import (
@@ -57,11 +59,13 @@ class OrdemServicoService:
         )
 
         if registro_existente:
-            if registro_existente.resposta.get(
-                "solicitante_id"
-            ) != solicitante_id:
-                raise IdempotencyConflictException()
-            return registro_existente.resposta
+            return self._responder_idempotente(
+                registro_existente,
+                solicitante_id,
+                descricao
+            )
+
+        self.repository.db.commit()
 
         # Valida solicitante
         if not self.requester_client.exists(
@@ -110,7 +114,8 @@ class OrdemServicoService:
             "id": ordem.id,
             "solicitante_id": ordem.solicitante_id,
             "descricao": ordem.descricao,
-            "status": ordem.status
+            "status": ordem.status,
+            "version": ordem.version
         }
 
         # Registra chave de idempotência
@@ -125,8 +130,37 @@ class OrdemServicoService:
         )
 
         # Persistência da chave
-        self.repository.db.commit()
+        try:
+            self.repository.db.commit()
+        except IntegrityError:
+            self.repository.db.rollback()
+            registro_existente = (
+                self.idempotency_repository.buscar_por_chave(
+                    idempotency_key
+                )
+            )
+            if registro_existente is None:
+                raise
+            return self._responder_idempotente(
+                registro_existente,
+                solicitante_id,
+                descricao
+            )
 
+        return resposta
+
+    @staticmethod
+    def _responder_idempotente(
+        registro,
+        solicitante_id: str,
+        descricao: str
+    ):
+        resposta = registro.resposta
+        if (
+            resposta.get("solicitante_id") != solicitante_id
+            or resposta.get("descricao") != descricao
+        ):
+            raise IdempotencyConflictException()
         return resposta
 
     def listar(self, solicitante_id: str):
@@ -144,14 +178,13 @@ class OrdemServicoService:
         self,
         ordem_id: str,
         solicitante_id: str,
+        expected_version: int,
         descricao: str
     ):
-        ordem = self.buscar(ordem_id, solicitante_id)
-        if ordem is None:
-            return None
-
         return self.repository.atualizar_descricao(
-            ordem,
+            ordem_id,
+            solicitante_id,
+            expected_version,
             descricao
         )
 

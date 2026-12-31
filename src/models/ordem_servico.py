@@ -3,7 +3,9 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import DateTime
+from sqlalchemy import Integer
 from sqlalchemy import String
+from sqlalchemy import text
 
 from sqlalchemy.orm import Mapped
 from sqlalchemy.orm import mapped_column
@@ -38,3 +40,12 @@ class OrdemServico(Base):
         DateTime,
         default=datetime.utcnow
     )
+
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1")
+    )
+
+    __mapper_args__ = {"version_id_col": version}

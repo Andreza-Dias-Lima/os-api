@@ -5,7 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from src.core.config import settings
 from src.database.base import Base
@@ -31,11 +30,10 @@ def create_access_token(solicitante_id: str) -> str:
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch, tmp_path):
     engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool
+        f"sqlite:///{(tmp_path / 'api-test.db').as_posix()}",
+        connect_args={"check_same_thread": False, "timeout": 30}
     )
     Base.metadata.create_all(engine)
     test_session = sessionmaker(bind=engine)

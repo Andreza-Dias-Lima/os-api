@@ -12,6 +12,7 @@ class FakeRepository:
     def criar(self, ordem):
 
         ordem.id = "ordem-123"
+        ordem.version = 1
 
         return ordem
 

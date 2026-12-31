@@ -118,10 +118,11 @@ Todas as rotas exigem `Authorization: Bearer <JWT>` e só expõem ordens cujo `s
 | :--- | :--- | :--- |
 | `GET` | `/ordens-servico` | Lista as ordens do solicitante autenticado |
 | `GET` | `/ordens-servico/{id}` | Consulta uma ordem própria |
-| `PUT` | `/ordens-servico/{id}` | Atualiza a descrição (3–500 caracteres) |
+| `PUT` | `/ordens-servico/{id}` | Atualiza a descrição (3–500 caracteres) usando a versão esperada |
 | `DELETE` | `/ordens-servico/{id}` | Exclui uma ordem própria (204 No Content) |
 
 IDs de ordens inexistentes ou pertencentes a outro solicitante retornam `404`.
+O corpo do `PUT` inclui `version` e `descricao`, por exemplo `{"version":1,"descricao":"Descrição atualizada"}`. A resposta incrementa a versão; se ela estiver desatualizada, a API retorna `409 Conflict` sem sobrescrever a alteração concorrente.
 
 * **Response (201 Created):**
   ```json
@@ -129,7 +130,8 @@ IDs de ordens inexistentes ou pertencentes a outro solicitante retornam `404`.
     "id": "550e8400-e29b-41d4-a716-446655440000",
     "solicitante_id": "123",
     "descricao": "Troca de equipamento",
-    "status": "CRIADA"
+    "status": "CRIADA",
+    "version": 1
   }
   ```
 
@@ -160,6 +162,7 @@ Os erros da API seguem o padrão da **RFC 7807**.
 ## 🔁 Idempotência
 
 A API implementa controle de idempotência via header `Idempotency-Key` para evitar a criação duplicada de ordens em cenários de *retry*.
+O banco impõe unicidade sobre a chave, inclusive para requisições simultâneas: a mesma chave e payload retorna a resposta já criada; reutilizar a chave com outro solicitante ou payload retorna `409 Conflict`.
 
 ### Fluxo de Execução
 ```mermaid
@@ -252,6 +255,8 @@ pytest -v
   * Validação JWT e de entrada
   * Respostas em Padrão RFC 7807 (Problem Details)
   * Validação prática do header `Idempotency-Key`
+  * Deduplicação com requisições concorrentes
+  * Conflito de atualizações concorrentes via versão otimista
   * Criação de todas as tabelas pelas migrações Alembic em banco vazio
   * Propagação do `X-Correlation-Id`
 

@@ -1,0 +1,2 @@
+class ConcurrentUpdateException(Exception):
+    pass

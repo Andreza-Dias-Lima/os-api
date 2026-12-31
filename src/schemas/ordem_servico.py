@@ -20,6 +20,8 @@ class CriarOrdemServicoRequest(BaseModel):
 
 class AtualizarOrdemServicoRequest(BaseModel):
 
+    version: int = Field(gt=0)
+
     descricao: str = Field(
         min_length=3,
         max_length=500
@@ -37,6 +39,7 @@ class OrdemServicoResponse(BaseModel):
     solicitante_id: str
     descricao: str
     status: str
+    version: int
 
     model_config = ConfigDict(
         from_attributes=True

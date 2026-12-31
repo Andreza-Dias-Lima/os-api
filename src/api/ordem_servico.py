@@ -1,9 +1,10 @@
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
-
+from sqlalchemy.orm.exc import StaleDataError
 from sqlalchemy.orm import Session
 
-from src.database.dependencies import get_db
 from src.core.auth import get_current_solicitante
+from src.database.dependencies import get_db
+from src.exceptions.concurrent_update import ConcurrentUpdateException
 
 from src.repositories.ordem_servico_repository import (
     OrdemServicoRepository
@@ -110,11 +111,18 @@ def atualizar_ordem_servico(
     db: Session = Depends(get_db),
     solicitante_id: str = Depends(get_current_solicitante)
 ):
-    ordem = get_service(db).atualizar(
-        ordem_id,
-        solicitante_id,
-        request.descricao
-    )
+    try:
+        ordem = get_service(db).atualizar(
+            ordem_id,
+            solicitante_id,
+            request.version,
+            request.descricao
+        )
+    except ConcurrentUpdateException:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A ordem foi alterada por outra requisição; consulte-a e tente novamente"
+        ) from None
     if ordem is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -129,7 +137,14 @@ def excluir_ordem_servico(
     db: Session = Depends(get_db),
     solicitante_id: str = Depends(get_current_solicitante)
 ):
-    excluida = get_service(db).excluir(ordem_id, solicitante_id)
+    try:
+        excluida = get_service(db).excluir(ordem_id, solicitante_id)
+    except StaleDataError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A ordem foi alterada por outra requisição; consulte-a e tente novamente"
+        ) from None
     if not excluida:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

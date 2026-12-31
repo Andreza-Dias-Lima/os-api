@@ -3,10 +3,8 @@ from fastapi.responses import Response
 
 from sqlalchemy import text
 
-from src.database.base import Base
 from src.database.session import engine
 
-from src.models.ordem_servico import OrdemServico
 from src.api.ordem_servico import router
 
 from src.middlewares.exception_handler import (

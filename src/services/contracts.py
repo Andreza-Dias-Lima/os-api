@@ -1,0 +1,57 @@
+from typing import Protocol
+
+from src.integrations.requester_client import RequesterClient
+from src.models.idempotency_key import IdempotencyKey
+from src.models.ordem_servico import OrdemServico
+from src.models.outbox_event import OutboxEvent
+
+
+class OrdemServicoRepositoryPort(Protocol):
+    def criar(self, ordem: OrdemServico) -> OrdemServico:
+        ...
+
+    def listar_por_solicitante(
+        self,
+        solicitante_id: str
+    ) -> list[OrdemServico]:
+        ...
+
+    def buscar_por_id(
+        self,
+        ordem_id: str,
+        solicitante_id: str
+    ) -> OrdemServico | None:
+        ...
+
+    def atualizar_descricao(
+        self,
+        ordem_id: str,
+        solicitante_id: str,
+        expected_version: int,
+        descricao: str
+    ) -> OrdemServico | None:
+        ...
+
+    def excluir(self, ordem: OrdemServico) -> None:
+        ...
+
+
+class IdempotencyRepositoryPort(Protocol):
+    def buscar_por_chave(self, chave: str) -> IdempotencyKey | None:
+        ...
+
+    def salvar(self, registro: IdempotencyKey) -> None:
+        ...
+
+
+class OutboxRepositoryPort(Protocol):
+    def criar(self, evento: OutboxEvent) -> OutboxEvent:
+        ...
+
+
+class UnitOfWork(Protocol):
+    def commit(self) -> None:
+        ...
+
+    def rollback(self) -> None:
+        ...

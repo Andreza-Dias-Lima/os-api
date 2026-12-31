@@ -12,7 +12,8 @@ from tests.unit.conftest import (
     FakeRepository,
     FakeRequesterClient,
     FakeIdempotencyRepository,
-    FakeOutboxRepository
+    FakeOutboxRepository,
+    FakeUnitOfWork
 )
 
 
@@ -22,7 +23,8 @@ def test_deve_criar_ordem():
         repository=FakeRepository(),
         requester_client=FakeRequesterClient(),
         idempotency_repository=FakeIdempotencyRepository(),
-        outbox_repository=FakeOutboxRepository()
+        outbox_repository=FakeOutboxRepository(),
+        unit_of_work=FakeUnitOfWork()
     )
 
     resultado = service.criar(
@@ -44,7 +46,8 @@ def test_deve_lancar_excecao_para_solicitante_invalido():
         repository=FakeRepository(),
         requester_client=FakeRequesterClient(),
         idempotency_repository=FakeIdempotencyRepository(),
-        outbox_repository=FakeOutboxRepository()
+        outbox_repository=FakeOutboxRepository(),
+        unit_of_work=FakeUnitOfWork()
     )
 
     with pytest.raises(
@@ -84,7 +87,8 @@ def test_deve_retornar_resposta_existente():
         repository=FakeRepository(),
         requester_client=FakeRequesterClient(),
         idempotency_repository=fake_repo,
-        outbox_repository=FakeOutboxRepository()
+        outbox_repository=FakeOutboxRepository(),
+        unit_of_work=FakeUnitOfWork()
     )
 
     resultado = service.criar(

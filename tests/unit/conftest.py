@@ -1,13 +1,7 @@
-class FakeDB:
-
-    def commit(self):
-        pass
+from src.integrations.fake_requester_client import FakeRequesterClient
 
 
 class FakeRepository:
-
-    def __init__(self):
-        self.db = FakeDB()
 
     def criar(self, ordem):
 
@@ -17,18 +11,12 @@ class FakeRepository:
         return ordem
 
 
-class FakeRequesterClient:
+class FakeUnitOfWork:
+    def commit(self):
+        pass
 
-    def exists(
-        self,
-        requester_id: str
-    ):
-
-        return requester_id in [
-            "123",
-            "456",
-            "789"
-        ]
+    def rollback(self):
+        pass
 
 
 class FakeIdempotencyRepository:

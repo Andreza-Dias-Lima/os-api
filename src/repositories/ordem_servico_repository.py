@@ -71,9 +71,7 @@ class OrdemServicoRepository:
                 return None
             raise ConcurrentUpdateException()
 
-        self.db.commit()
         return self.buscar_por_id(ordem_id, solicitante_id)
 
     def excluir(self, ordem: OrdemServico) -> None:
         self.db.delete(ordem)
-        self.db.commit()

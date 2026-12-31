@@ -1,16 +1,21 @@
+from typing import Annotated
+
 from pydantic import BaseModel
 from pydantic import Field
 from pydantic import ConfigDict
+
+
+DescricaoOrdemServico = Annotated[
+    str,
+    Field(min_length=3, max_length=500)
+]
 
 
 class CriarOrdemServicoRequest(BaseModel):
 
     solicitante_id: str
 
-    descricao: str = Field(
-        min_length=3,
-        max_length=500
-    )
+    descricao: DescricaoOrdemServico
 
     model_config = ConfigDict(
         str_strip_whitespace=True,
@@ -22,10 +27,7 @@ class AtualizarOrdemServicoRequest(BaseModel):
 
     version: int = Field(gt=0)
 
-    descricao: str = Field(
-        min_length=3,
-        max_length=500
-    )
+    descricao: DescricaoOrdemServico
 
     model_config = ConfigDict(
         str_strip_whitespace=True,

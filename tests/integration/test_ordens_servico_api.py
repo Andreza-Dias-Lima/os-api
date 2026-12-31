@@ -262,7 +262,7 @@ def test_requisicoes_concorrentes_com_mesma_chave_criam_uma_ordem(
             return requester_id == "123"
 
     monkeypatch.setattr(
-        "src.api.ordem_servico.get_requester_client",
+        "src.api.dependencies.get_requester_client",
         lambda: SynchronizedRequesterClient()
     )
     headers = {

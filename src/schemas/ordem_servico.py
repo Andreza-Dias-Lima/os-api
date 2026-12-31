@@ -12,6 +12,24 @@ class CriarOrdemServicoRequest(BaseModel):
         max_length=500
     )
 
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid"
+    )
+
+
+class AtualizarOrdemServicoRequest(BaseModel):
+
+    descricao: str = Field(
+        min_length=3,
+        max_length=500
+    )
+
+    model_config = ConfigDict(
+        str_strip_whitespace=True,
+        extra="forbid"
+    )
+
 
 class OrdemServicoResponse(BaseModel):
 

@@ -1,14 +1,17 @@
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, inspect, text
+
+
+def migration_config(database_url):
+    config = Config("alembic.ini")
+    config.set_main_option("sqlalchemy.url", database_url)
+    return config
 
 
 def test_upgrade_head_creates_all_required_tables(tmp_path):
     database_url = f"sqlite:///{(tmp_path / 'migration-test.db').as_posix()}"
-    alembic_config = Config("alembic.ini")
-    alembic_config.set_main_option("sqlalchemy.url", database_url)
-
-    command.upgrade(alembic_config, "head")
+    command.upgrade(migration_config(database_url), "head")
 
     engine = create_engine(database_url)
     try:
@@ -44,5 +47,35 @@ def test_upgrade_head_creates_all_required_tables(tmp_path):
                 column["name"] for column in inspector.get_columns(table_name)
             }
             assert columns.issubset(actual_columns)
+    finally:
+        engine.dispose()
+
+
+def test_upgrade_repairs_ordens_servico_missing_from_existing_database(tmp_path):
+    database_url = f"sqlite:///{(tmp_path / 'repair-test.db').as_posix()}"
+    config = migration_config(database_url)
+    command.upgrade(config, "bf7e62150b16")
+
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text("DROP TABLE ordens_servico"))
+
+        command.upgrade(config, "head")
+
+        inspector = inspect(engine)
+        assert "ordens_servico" in inspector.get_table_names()
+        assert {
+            "id",
+            "solicitante_id",
+            "descricao",
+            "status",
+            "criado_em",
+        }.issubset(
+            {
+                column["name"]
+                for column in inspector.get_columns("ordens_servico")
+            }
+        )
     finally:
         engine.dispose()

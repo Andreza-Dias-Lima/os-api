@@ -10,6 +10,9 @@ from src.models.idempotency_key import (
 from src.exceptions.not_found import (
     NotFoundException
 )
+from src.exceptions.idempotency_conflict import (
+    IdempotencyConflictException
+)
 
 from src.observability.logger import (
     logger
@@ -54,6 +57,10 @@ class OrdemServicoService:
         )
 
         if registro_existente:
+            if registro_existente.resposta.get(
+                "solicitante_id"
+            ) != solicitante_id:
+                raise IdempotencyConflictException()
             return registro_existente.resposta
 
         # Valida solicitante
@@ -121,3 +128,37 @@ class OrdemServicoService:
         self.repository.db.commit()
 
         return resposta
+
+    def listar(self, solicitante_id: str):
+        return self.repository.listar_por_solicitante(
+            solicitante_id
+        )
+
+    def buscar(self, ordem_id: str, solicitante_id: str):
+        return self.repository.buscar_por_id(
+            ordem_id,
+            solicitante_id
+        )
+
+    def atualizar(
+        self,
+        ordem_id: str,
+        solicitante_id: str,
+        descricao: str
+    ):
+        ordem = self.buscar(ordem_id, solicitante_id)
+        if ordem is None:
+            return None
+
+        return self.repository.atualizar_descricao(
+            ordem,
+            descricao
+        )
+
+    def excluir(self, ordem_id: str, solicitante_id: str) -> bool:
+        ordem = self.buscar(ordem_id, solicitante_id)
+        if ordem is None:
+            return False
+
+        self.repository.excluir(ordem)
+        return True

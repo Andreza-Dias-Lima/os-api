@@ -1,0 +1,2 @@
+class IdempotencyConflictException(Exception):
+    pass

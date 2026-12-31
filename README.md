@@ -37,6 +37,14 @@ cd os-api
   source .venv/bin/activate
   ```
 
+### Configurar JWT
+A API exige um JWT assinado com HS256 em todas as rotas de ordens. Configure uma chave aleatória com pelo menos 32 bytes em `JWT_SECRET_KEY` (por exemplo, no arquivo `.env`):
+```env
+JWT_SECRET_KEY=<resultado-de-openssl-rand-hex-32>
+```
+Gere o valor com `openssl rand -hex 32`.
+O token deve conter os claims `sub` (ID do solicitante) e `exp`. A emissão do token é responsabilidade do provedor de identidade; esta API valida tokens, mas não emite credenciais. O `sub` determina as OS que o usuário pode consultar, atualizar ou excluir.
+
 ### 3. Instalar Dependências
 ```bash
 pip install -r requirements.txt
@@ -55,6 +63,7 @@ docker ps
 ```bash
 alembic upgrade head
 ```
+A migração também corrige bancos que já tinham sido marcados como atualizados, mas não possuíam a tabela `ordens_servico`, sem apagar o volume ou os demais dados.
 
 ### 6. Executar a Aplicação
 ```bash
@@ -86,10 +95,11 @@ Verifica a disponibilidade da aplicação.
 ### Criar Ordem de Serviço
 Cria uma nova ordem de serviço no sistema.
 
-* **Endpoint:** `POST /ordens-servico`
+* **Endpoint:** `POST /ordens-servico` (201 Created)
 * **Headers:**
   | Header | Tipo | Descrição |
   | :--- | :--- | :--- |
+  | `Authorization` | Bearer JWT | Token com `sub` igual ao `solicitante_id` |
   | `Idempotency-Key` | String | Chave única para controle de idempotência |
   | `X-Correlation-Id` | String (UUID) | Identificador para rastreabilidade de logs |
 
@@ -100,6 +110,18 @@ Cria uma nova ordem de serviço no sistema.
     "descricao": "Troca de equipamento"
   }
   ```
+
+### Consultar, atualizar e excluir ordens
+Todas as rotas exigem `Authorization: Bearer <JWT>` e só expõem ordens cujo `solicitante_id` corresponde ao `sub` do token.
+
+| Método | Endpoint | Operação |
+| :--- | :--- | :--- |
+| `GET` | `/ordens-servico` | Lista as ordens do solicitante autenticado |
+| `GET` | `/ordens-servico/{id}` | Consulta uma ordem própria |
+| `PUT` | `/ordens-servico/{id}` | Atualiza a descrição (3–500 caracteres) |
+| `DELETE` | `/ordens-servico/{id}` | Exclui uma ordem própria (204 No Content) |
+
+IDs de ordens inexistentes ou pertencentes a outro solicitante retornam `404`.
 
 * **Response (201 Created):**
   ```json
@@ -226,9 +248,11 @@ pytest -v
   * Validação de Solicitante Inválido
   * Health Check
 * **Testes de Integração:**
-  * Endpoint de Criação de Ordem
+  * CRUD e autorização por proprietário
+  * Validação JWT e de entrada
   * Respostas em Padrão RFC 7807 (Problem Details)
   * Validação prática do header `Idempotency-Key`
+  * Criação de todas as tabelas pelas migrações Alembic em banco vazio
   * Propagação do `X-Correlation-Id`
 
 ---

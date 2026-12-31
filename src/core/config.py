@@ -1,11 +1,11 @@
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = "API Ordem de Serviço"
+    model_config = SettingsConfigDict(env_file=".env")
 
-    class Config:
-        env_file = ".env"
+    app_name: str = "API Ordem de Serviço"
+    jwt_secret_key: str | None = None
 
 
 settings = Settings()

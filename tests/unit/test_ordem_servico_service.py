@@ -70,6 +70,7 @@ def test_deve_retornar_resposta_existente():
 
             self.resposta = {
                 "id": "123",
+                "solicitante_id": "123",
                 "status": "CRIADA"
             }
 

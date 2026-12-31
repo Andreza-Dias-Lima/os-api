@@ -1,39 +1,22 @@
-from datetime import datetime
-from datetime import UTC
+from datetime import UTC, datetime
 
-from src.models.ordem_servico import OrdemServico
-
-from src.models.idempotency_key import (
-    IdempotencyKey
-)
-from src.models.outbox_event import OutboxEvent
-
-from src.exceptions.not_found import (
-    NotFoundException
-)
-from src.exceptions.idempotency_conflict import (
-    IdempotencyConflictException
-)
+from src.exceptions.idempotency_conflict import IdempotencyConflictException
+from src.exceptions.not_found import NotFoundException
 from src.exceptions.persistence import PersistenceError
+from src.integrations.requester_client import RequesterClient
+from src.models.idempotency_key import IdempotencyKey
+from src.models.ordem_servico import OrdemServico
+from src.models.outbox_event import OutboxEvent
 from src.services.contracts import (
     IdempotencyRepositoryPort,
     OrdemServicoRepositoryPort,
     OutboxRepositoryPort,
-    RequesterClient,
     UnitOfWork
 )
-
-from src.observability.logger import (
-    logger
-)
-
-from src.observability.correlation import (
-    correlation_id,
-    trace_id
-)
+from src.observability.correlation import correlation_id, trace_id
+from src.observability.logger import logger
 
 class OrdemServicoService:
-
     def __init__(
         self,
         repository: OrdemServicoRepositoryPort,
@@ -42,15 +25,10 @@ class OrdemServicoService:
         outbox_repository: OutboxRepositoryPort,
         unit_of_work: UnitOfWork
     ):
-
         self.repository = repository
         self.requester_client = requester_client
-        self.idempotency_repository = (
-            idempotency_repository
-        )
-        self.outbox_repository = (
-            outbox_repository
-        )
+        self.idempotency_repository = idempotency_repository
+        self.outbox_repository = outbox_repository
         self.unit_of_work = unit_of_work
 
     def criar(
@@ -59,15 +37,9 @@ class OrdemServicoService:
         descricao: str,
         idempotency_key: str
     ) -> dict[str, object]:
-
-        # Verifica se a requisição já foi processada
-        registro_existente = (
-            self.idempotency_repository
-            .buscar_por_chave(
-                idempotency_key
-            )
+        registro_existente = self.idempotency_repository.buscar_por_chave(
+            idempotency_key
         )
-
         if registro_existente:
             return self._responder_idempotente(
                 registro_existente,
@@ -77,29 +49,18 @@ class OrdemServicoService:
 
         self.unit_of_work.commit()
 
-        # Valida solicitante
-        if not self.requester_client.exists(
-            solicitante_id
-        ):
+        if not self.requester_client.exists(solicitante_id):
             raise NotFoundException()
 
-        # Cria a ordem
-        ordem = OrdemServico(
-            solicitante_id=solicitante_id,
-            descricao=descricao,
-            status="CRIADA",
-            criado_em=datetime.now(UTC)
-        )
-
         ordem = self.repository.criar(
-            ordem
+            OrdemServico(
+                solicitante_id=solicitante_id,
+                descricao=descricao,
+                status="CRIADA",
+                criado_em=datetime.now(UTC)
+            )
         )
-
-        logger.info(
-            f"Ordem criada: {ordem.id}"
-        )
-
-        # Cria evento de outbox
+        logger.info("Ordem criada: %s", ordem.id)
         evento = OutboxEvent(
             event_type="ORDEM_SERVICO_CRIADA",
             payload={
@@ -108,17 +69,11 @@ class OrdemServicoService:
                 "ordem_id": ordem.id,
                 "solicitante_id": ordem.solicitante_id,
                 "status": ordem.status
-                }
-            )
-
-        self.outbox_repository.criar( evento )
-
-        logger.info(
-            f"Evento criado: "
-            f"{evento.id}"
+            }
         )
+        self.outbox_repository.criar(evento)
+        logger.info("Evento criado: %s", evento.id)
 
-        # Monta resposta
         resposta = {
             "id": ordem.id,
             "solicitante_id": ordem.solicitante_id,
@@ -127,26 +82,18 @@ class OrdemServicoService:
             "version": ordem.version
         }
 
-        # Registra chave de idempotência
         registro = IdempotencyKey(
             chave=idempotency_key,
             ordem_servico_id=ordem.id,
             resposta=resposta
         )
-
-        self.idempotency_repository.salvar(
-            registro
-        )
-
-        # Persistência da chave
+        self.idempotency_repository.salvar(registro)
         try:
             self.unit_of_work.commit()
         except PersistenceError:
             self.unit_of_work.rollback()
-            registro_existente = (
-                self.idempotency_repository.buscar_por_chave(
-                    idempotency_key
-                )
+            registro_existente = self.idempotency_repository.buscar_por_chave(
+                idempotency_key
             )
             if registro_existente is None:
                 raise
@@ -160,7 +107,7 @@ class OrdemServicoService:
 
     @staticmethod
     def _responder_idempotente(
-        registro,
+        registro: IdempotencyKey,
         solicitante_id: str,
         descricao: str
     ) -> dict[str, object]:

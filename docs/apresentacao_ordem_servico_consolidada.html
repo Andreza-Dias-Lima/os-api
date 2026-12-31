@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>API Ordem de Serviço - Apresentação Executiva</title>
+<title>API de Ordens de Serviço - Apresentação</title>
 <style>
 :root{--bg:#F8FAFC;--card:#FFF;--text:#0F172A;--secondary:#475569;--accent:#EA580C;--border:#E2E8F0}
 *{margin:0;padding:0;box-sizing:border-box;font-family:Segoe UI,sans-serif}
@@ -24,18 +24,51 @@ pre{background:#fff;border:1px solid #E2E8F0;padding:16px;border-radius:8px}
 .risk-table{width:100%;border-collapse:collapse}.risk-table th{background:#1E293B;color:#fff;padding:10px}.risk-table td{padding:10px;border:1px solid #E2E8F0}
 .badge{padding:4px 10px;border-radius:12px;font-weight:600}.risk-low{background:#DCFCE7;color:#166534}.risk-medium{background:#FEF3C7;color:#92400E}.risk-high{background:#FEE2E2;color:#991B1B}.risk-critical{background:#FCA5A5;color:#7F1D1D}
 </style></head><body>
-<div class="counter"><span id="current">1</span>/12</div>
-<section class="slide active cover"><h1>API Ordem de Serviço</h1><p>Arquitetura resiliente com FastAPI, PostgreSQL, Idempotência, Outbox Pattern e Observabilidade.</p></section>
-<section class="slide"><h2>Problema e Objetivos</h2><ul><li>Evitar duplicidade</li><li>Garantir consistência</li><li>Publicar eventos com confiabilidade</li><li>Rastreabilidade ponta a ponta</li></ul></section>
-<section class="slide"><h2>Arquitetura</h2><pre>Cliente → API → Service → Repository → PostgreSQL → Outbox → Worker</pre></section>
-<section class="slide"><h2>Estratégia de Banco</h2><p>PostgreSQL por suporte ACID, transações e consistência.</p><ul><li>ordens_servico</li><li>idempotency_keys</li><li>outbox_events</li></ul></section>
-<section class="slide"><h2>CAP Theorem</h2><p><b>Estratégia CP</b>: Consistency</p><p>Preferimos consistência a disponibilidade em cenários extremos.</p></section>
-<section class="slide"><h2>Idempotência</h2><p>Mesma chave → mesma resposta → nenhuma duplicidade operacional.</p></section>
-<section class="slide"><h2>Outbox Pattern</h2><p>Ordem e evento persistidos na mesma transação garantindo consistência.</p></section>
-<section class="slide"><h2>Observabilidade</h2><ul><li>Correlation ID</li><li>Logs estruturados</li><li>Rastreabilidade do Worker</li></ul></section>
-<section class="slide"><h2>Monitoramento</h2><ul><li>Prometheus</li><li>Grafana</li><li>OpenTelemetry</li><li>Loki</li><li>Tempo</li></ul></section>
-<section class="slide"><h2>Riscos, Limitações e Trade-offs</h2><table class="risk-table"><tr><th>Risco</th><th>Prob.</th><th>Impacto</th><th>Mitigação</th></tr><tr><td>Falha PostgreSQL</td><td><span class="badge risk-medium">Média</span></td><td><span class="badge risk-critical">Alto</span></td><td>HA e Réplicas</td></tr><tr><td>Worker indisponível</td><td><span class="badge risk-medium">Média</span></td><td><span class="badge risk-high">Alto</span></td><td>Retry + Scheduler</td></tr><tr><td>Integração externa</td><td><span class="badge risk-high">Alta</span></td><td><span class="badge risk-medium">Médio</span></td><td>Circuit Breaker</td></tr><tr><td>Crescimento Outbox</td><td><span class="badge risk-high">Alta</span></td><td><span class="badge risk-medium">Médio</span></td><td>Retenção</td></tr></table></section>
-<section class="slide cover"><h2>Roadmap</h2><div class="row"><div class="metric">🟢 JWT, Retry</div><div class="metric">🟡 Redis, DLQ</div><div class="metric">🔴 Kafka</div></div><p style="margin-top:20px">A solução prioriza consistência, confiabilidade e observabilidade com evolução gradual para arquitetura orientada a eventos.</p></section>
-<div class="nav"><button onclick="p()">◀</button><button onclick="n()">▶</button></div>
-<script>let c=0,s=document.querySelectorAll('.slide');function show(i){s.forEach(x=>x.classList.remove('active'));s[i].classList.add('active');document.getElementById('current').innerText=i+1}function n(){if(c<s.length-1){c++;show(c)}}function p(){if(c>0){c--;show(c)}}document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')n();if(e.key==='ArrowLeft')p()});</script>
+<div class="counter"><span id="current">1</span>/<span id="total"></span></div>
+<section class="slide active cover"><h1>API de Ordens de Serviço</h1><p>API com FastAPI e PostgreSQL, idempotência, padrão Outbox e rastreamento.</p></section>
+<section class="slide"><h2>Objetivos</h2><ul><li>Evitar ordens duplicadas</li><li>Manter dados e eventos consistentes</li><li>Publicar eventos com segurança</li><li>Rastrear operações</li></ul></section>
+<section class="slide"><h2>Arquitetura</h2><pre>Cliente → API → Serviço → Repositórios → PostgreSQL → Outbox → Processador</pre></section>
+<section class="slide"><h2>Banco de dados</h2><p>O PostgreSQL armazena as ordens, as chaves de idempotência e os eventos.</p><ul><li>ordens_servico</li><li>idempotency_keys</li><li>outbox_events</li></ul></section>
+<section class="slide"><h2>Teorema CAP</h2><p>Durante uma partição de rede, priorizamos a consistência.</p><p>Algumas operações podem ficar indisponíveis até a conexão voltar.</p></section>
+<section class="slide"><h2>Idempotência</h2><p>A mesma chave e os mesmos dados retornam a mesma resposta, sem criar outra ordem.</p></section>
+<section class="slide"><h2>Padrão Outbox</h2><p>A ordem e seu evento são salvos na mesma transação.</p></section>
+<section class="slide"><h2>Rastreamento</h2><ul><li>IDs de correlação e rastreamento</li><li>Logs estruturados</li><li>Contexto preservado no processamento de eventos</li></ul></section>
+<section class="slide"><h2>Métricas</h2><ul><li>Métricas HTTP disponíveis em <code>/metrics</code></li><li>Formato compatível com Prometheus</li><li>Coleta e painéis dependem da configuração do ambiente</li></ul></section>
+<section class="slide"><h2>Riscos e respostas</h2><table class="risk-table"><tr><th>Risco</th><th>Probabilidade</th><th>Impacto</th><th>Mitigação recomendada</th></tr><tr><td>Falha no PostgreSQL</td><td><span class="badge risk-medium">Média</span></td><td><span class="badge risk-critical">Alto</span></td><td>Alta disponibilidade e réplicas</td></tr><tr><td>Processador indisponível</td><td><span class="badge risk-medium">Média</span></td><td><span class="badge risk-high">Alto</span></td><td>Novas tentativas e agendamento</td></tr><tr><td>Falha na integração externa</td><td><span class="badge risk-high">Alta</span></td><td><span class="badge risk-medium">Médio</span></td><td>Disjuntor de circuitos</td></tr><tr><td>Acúmulo de eventos</td><td><span class="badge risk-high">Alta</span></td><td><span class="badge risk-medium">Médio</span></td><td>Política de retenção</td></tr></table></section>
+<section class="slide cover"><h2>Recursos atuais</h2><div class="row"><div class="metric">JWT, CRUD e idempotência</div><div class="metric">Outbox, tentativas e DLQ</div><div class="metric">Métricas e rastreamento</div></div><p style="margin-top:20px">O publicador atual é de demonstração. Um broker, como Kafka, pode ser integrado quando necessário.</p></section>
+<div class="nav"><button id="previous" aria-label="Slide anterior">◀</button><button id="next" aria-label="Próximo slide">▶</button></div>
+<script>
+const slides = document.querySelectorAll(".slide");
+let currentSlideIndex = 0;
+const currentCounter = document.getElementById("current");
+document.getElementById("total").textContent = slides.length;
+
+function showSlide(index) {
+    slides.forEach((slide, slideIndex) => {
+        slide.classList.toggle("active", slideIndex === index);
+    });
+    currentCounter.textContent = index + 1;
+}
+
+function showNextSlide() {
+    if (currentSlideIndex < slides.length - 1) {
+        currentSlideIndex += 1;
+        showSlide(currentSlideIndex);
+    }
+}
+
+function showPreviousSlide() {
+    if (currentSlideIndex > 0) {
+        currentSlideIndex -= 1;
+        showSlide(currentSlideIndex);
+    }
+}
+
+document.getElementById("previous").addEventListener("click", showPreviousSlide);
+document.getElementById("next").addEventListener("click", showNextSlide);
+document.addEventListener("keydown", event => {
+    if (event.key === "ArrowRight") showNextSlide();
+    if (event.key === "ArrowLeft") showPreviousSlide();
+});
+</script>
 </body></html>

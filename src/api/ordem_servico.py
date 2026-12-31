@@ -1,8 +1,14 @@
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Response,
+    status
+)
 
 from src.api.dependencies import get_ordem_servico_service
 from src.core.auth import get_current_solicitante
-from src.exceptions.concurrent_update import ConcurrentUpdateException
 
 from src.schemas.ordem_servico import (
     AtualizarOrdemServicoRequest,
@@ -13,8 +19,6 @@ from src.schemas.ordem_servico import (
 from src.services.ordem_servico_service import (
     OrdemServicoService
 )
-
-from src.exceptions.idempotency_conflict import IdempotencyConflictException
 
 router = APIRouter(
     prefix="/ordens-servico",
@@ -36,20 +40,14 @@ def criar_ordem_servico(
     if request.solicitante_id != solicitante_autenticado:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Não é permitido criar OS para outro solicitante"
+            detail="Não é permitido criar uma ordem para outro solicitante."
         )
 
-    try:
-        return service.criar(
-            solicitante_id=solicitante_autenticado,
-            descricao=request.descricao,
-            idempotency_key=idempotency_key
-        )
-    except IdempotencyConflictException:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Idempotency-Key já utilizada por outro solicitante"
-        ) from None
+    return service.criar(
+        solicitante_id=solicitante_autenticado,
+        descricao=request.descricao,
+        idempotency_key=idempotency_key
+    )
 
 
 @router.get("", response_model=list[OrdemServicoResponse])
@@ -82,18 +80,12 @@ def atualizar_ordem_servico(
     solicitante_id: str = Depends(get_current_solicitante),
     service: OrdemServicoService = Depends(get_ordem_servico_service)
 ):
-    try:
-        ordem = service.atualizar(
-            ordem_id,
-            solicitante_id,
-            request.version,
-            request.descricao
-        )
-    except ConcurrentUpdateException:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A ordem foi alterada por outra requisição; consulte-a e tente novamente"
-        ) from None
+    ordem = service.atualizar(
+        ordem_id,
+        solicitante_id,
+        request.version,
+        request.descricao
+    )
     if ordem is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -108,13 +100,7 @@ def excluir_ordem_servico(
     solicitante_id: str = Depends(get_current_solicitante),
     service: OrdemServicoService = Depends(get_ordem_servico_service)
 ):
-    try:
-        excluida = service.excluir(ordem_id, solicitante_id)
-    except ConcurrentUpdateException:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="A ordem foi alterada por outra requisição; consulte-a e tente novamente"
-        ) from None
+    excluida = service.excluir(ordem_id, solicitante_id)
     if not excluida:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

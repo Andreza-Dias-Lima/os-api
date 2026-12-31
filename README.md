@@ -1,10 +1,10 @@
 # API de Ordens de Serviço
 
-API REST construída com FastAPI e PostgreSQL.
+API REST para ordens de serviço, construída com FastAPI e PostgreSQL.
 
-## Executar localmente
+## Executar
 
-Requisitos: Python 3, Docker e OpenSSL.
+Requisitos: Python 3, Docker e OpenSSL (para gerar a chave JWT).
 
 ```bash
 python3 -m venv .venv
@@ -13,24 +13,30 @@ pip install -r requirements.txt
 docker compose up -d
 ```
 
-Configure `JWT_SECRET_KEY` no arquivo `.env` com uma chave aleatória de pelo menos 32 bytes. Gere uma com:
+Gere uma chave JWT:
 
 ```bash
 openssl rand -hex 32
 ```
 
-Depois execute:
+Salve o valor em `.env`:
+
+```env
+JWT_SECRET_KEY=<chave-gerada>
+```
+
+Inicie as migrações e a API:
 
 ```bash
 alembic upgrade head
 uvicorn src.main:app --reload
 ```
 
-A documentação interativa fica em <http://127.0.0.1:8000/docs>.
+A documentação interativa está em <http://127.0.0.1:8000/docs>.
 
 ## API
 
-As rotas de ordens exigem um token JWT válido. O `sub` do token identifica o solicitante.
+Todas as rotas de ordens exigem um JWT válido. O campo `sub` identifica o solicitante.
 
 | Método | Rota | Ação |
 | --- | --- | --- |
@@ -40,7 +46,7 @@ As rotas de ordens exigem um token JWT válido. O `sub` do token identifica o so
 | `PUT` | `/ordens-servico/{id}` | Atualiza uma ordem |
 | `DELETE` | `/ordens-servico/{id}` | Exclui uma ordem |
 
-`GET /health` verifica a API, `GET /db-check` verifica o banco e `GET /metrics` expõe métricas Prometheus.
+`GET /health` verifica a API; `GET /db-check`, o banco; e `GET /metrics` expõe métricas Prometheus.
 
 ## Testes
 
@@ -48,9 +54,9 @@ As rotas de ordens exigem um token JWT válido. O `sub` do token identifica o so
 python -m pytest
 ```
 
-## Worker de eventos
+## Processador de eventos
 
-Para executar o worker Outbox em outro terminal:
+Execute o processador Outbox em outro terminal:
 
 ```bash
 python -m src.workers.outbox_worker

@@ -24,14 +24,20 @@ class FakeIdempotencyRepository:
     def __init__(self):
         self.registros = {}
 
-    def buscar_por_chave(
-        self,
-        chave
-    ):
+    def buscar_por_chave(self, solicitante_id, operacao, chave):
+        registro = self.registros.get((solicitante_id, operacao, chave))
+        if registro is None:
+            return None
+        return registro
 
-        return self.registros.get(
-            chave
-        )
+    def remover_chave_expirada(
+        self,
+        solicitante_id,
+        operacao,
+        chave,
+        now
+    ):
+        self.registros.pop((solicitante_id, operacao, chave), None)
 
     def salvar(
         self,
@@ -39,7 +45,11 @@ class FakeIdempotencyRepository:
     ):
 
         self.registros[
-            registro.chave
+            (
+                registro.solicitante_id,
+                registro.operacao,
+                registro.chave
+            )
         ] = registro
 
 

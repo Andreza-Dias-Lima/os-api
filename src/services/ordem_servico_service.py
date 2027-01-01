@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from src.exceptions.idempotency_conflict import IdempotencyConflictException
 from src.exceptions.not_found import NotFoundException
@@ -16,6 +16,15 @@ from src.services.contracts import (
 from src.observability.correlation import correlation_id, trace_id
 from src.observability.logger import logger
 from src.observability.tracing import inject_trace_context
+
+
+CRIAR_ORDEM_OPERACAO = "POST:/ordens-servico"
+IDEMPOTENCY_KEY_TTL = timedelta(hours=24)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
 
 class OrdemServicoService:
     def __init__(
@@ -38,16 +47,25 @@ class OrdemServicoService:
         descricao: str,
         idempotency_key: str
     ) -> dict[str, object]:
+        now = _utc_now()
         registro_existente = self.idempotency_repository.buscar_por_chave(
+            solicitante_id,
+            CRIAR_ORDEM_OPERACAO,
             idempotency_key
         )
-        if registro_existente:
+        if registro_existente and registro_existente.expira_em > now:
             return self._responder_idempotente(
                 registro_existente,
                 solicitante_id,
                 descricao
             )
 
+        self.idempotency_repository.remover_chave_expirada(
+            solicitante_id,
+            CRIAR_ORDEM_OPERACAO,
+            idempotency_key,
+            now
+        )
         self.unit_of_work.commit()
 
         if not self.requester_client.exists(solicitante_id):
@@ -58,7 +76,7 @@ class OrdemServicoService:
                 solicitante_id=solicitante_id,
                 descricao=descricao,
                 status="CRIADA",
-                criado_em=datetime.now(UTC)
+                criado_em=now
             )
         )
         logger.info("Ordem criada: %s", ordem.id)
@@ -86,8 +104,12 @@ class OrdemServicoService:
 
         registro = IdempotencyKey(
             chave=idempotency_key,
+            solicitante_id=solicitante_id,
+            operacao=CRIAR_ORDEM_OPERACAO,
             ordem_servico_id=ordem.id,
-            resposta=resposta
+            resposta=resposta,
+            criado_em=now,
+            expira_em=now + IDEMPOTENCY_KEY_TTL
         )
         self.idempotency_repository.salvar(registro)
         try:
@@ -95,9 +117,14 @@ class OrdemServicoService:
         except PersistenceError:
             self.unit_of_work.rollback()
             registro_existente = self.idempotency_repository.buscar_por_chave(
+                solicitante_id,
+                CRIAR_ORDEM_OPERACAO,
                 idempotency_key
             )
-            if registro_existente is None:
+            if (
+                registro_existente is None
+                or registro_existente.expira_em <= _utc_now()
+            ):
                 raise
             return self._responder_idempotente(
                 registro_existente,

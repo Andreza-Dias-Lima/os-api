@@ -28,9 +28,12 @@ def test_upgrade_head_creates_all_required_tables(tmp_path):
             "idempotency_keys": {
                 "id",
                 "chave",
+                "solicitante_id",
+                "operacao",
                 "ordem_servico_id",
                 "resposta",
                 "criado_em",
+                "expira_em",
             },
             "outbox_events": {
                 "id",
@@ -69,7 +72,11 @@ def test_upgrade_head_creates_all_required_tables(tmp_path):
             }
             assert columns.issubset(actual_columns)
         assert any(
-            constraint["column_names"] == ["chave"]
+            constraint["column_names"] == [
+                "solicitante_id",
+                "operacao",
+                "chave"
+            ]
             for constraint in inspector.get_unique_constraints(
                 "idempotency_keys"
             )
@@ -167,5 +174,42 @@ def test_outbox_migration_preserves_already_published_events(tmp_path):
                 )
             ).one()
         assert tuple(event) == ("PUBLISHED", 0)
+    finally:
+        engine.dispose()
+
+
+def test_idempotency_migration_scopes_and_expires_existing_keys(tmp_path):
+    database_url = (
+        f"sqlite:///{(tmp_path / 'idempotency-scope-test.db').as_posix()}"
+    )
+    config = migration_config(database_url)
+    command.upgrade(config, "b07f4a2c9e61")
+
+    engine = create_engine(database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "INSERT INTO idempotency_keys "
+                    "(id, chave, ordem_servico_id, resposta, criado_em) "
+                    "VALUES ('legacy-key', 'same-key', 'order-123', "
+                    "'{\"solicitante_id\":\"123\"}', "
+                    "'2026-12-31 12:00:00')"
+                )
+            )
+
+        command.upgrade(config, "head")
+
+        with engine.connect() as connection:
+            record = connection.execute(
+                text(
+                    "SELECT solicitante_id, operacao, expira_em "
+                    "FROM idempotency_keys WHERE id = 'legacy-key'"
+                )
+            ).one()
+
+        assert record.solicitante_id == "123"
+        assert record.operacao == "POST:/ordens-servico"
+        assert str(record.expira_em).startswith("2027-01-01 12:00:00")
     finally:
         engine.dispose()

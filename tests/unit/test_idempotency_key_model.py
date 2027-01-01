@@ -27,13 +27,19 @@ def test_criado_em_e_gerado_para_cada_registro(monkeypatch):
         with session_factory() as session:
             first = IdempotencyKey(
                 chave="first",
+                solicitante_id="123",
+                operacao="POST:/ordens-servico",
                 ordem_servico_id="order-1",
-                resposta={}
+                resposta={},
+                expira_em=first_time.replace(tzinfo=None) + timedelta(hours=24)
             )
             second = IdempotencyKey(
                 chave="second",
+                solicitante_id="123",
+                operacao="POST:/ordens-servico",
                 ordem_servico_id="order-2",
-                resposta={}
+                resposta={},
+                expira_em=second_time.replace(tzinfo=None) + timedelta(hours=24)
             )
             session.add_all((first, second))
             session.flush()

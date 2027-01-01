@@ -38,7 +38,8 @@ class OutboxProcessingRepository(Protocol):
         failed_at: datetime,
         max_attempts: int,
         base_delay_seconds: int,
-        max_delay_seconds: int
+        max_delay_seconds: int,
+        retryable: bool
     ) -> str | None:
         ...
 

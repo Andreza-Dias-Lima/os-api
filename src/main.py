@@ -17,9 +17,11 @@ from src.exceptions.idempotency_conflict import (
 from src.exceptions.not_found import (
     NotFoundException
 )
+from src.exceptions.order_not_found import OrdemServicoNaoEncontrada
 from src.middlewares.exception_handler import (
     chave_idempotente_em_conflito,
     http_exception,
+    ordem_servico_nao_encontrada,
     ordem_alterada_concorrente,
     solicitante_nao_encontrado,
     validation_error
@@ -41,6 +43,10 @@ app = FastAPI(
 )
 app.add_middleware(ObservabilityMiddleware)
 app.add_exception_handler(NotFoundException, solicitante_nao_encontrado)
+app.add_exception_handler(
+    OrdemServicoNaoEncontrada,
+    ordem_servico_nao_encontrada
+)
 app.add_exception_handler(StarletteHTTPException, http_exception)
 app.add_exception_handler(RequestValidationError, validation_error)
 app.add_exception_handler(

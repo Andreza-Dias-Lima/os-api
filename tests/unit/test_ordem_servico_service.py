@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from src.services.ordem_servico_service import (
@@ -70,6 +72,11 @@ def test_deve_retornar_resposta_existente():
         def __init__(self):
 
             self.chave = "abc"
+            self.solicitante_id = "123"
+            self.operacao = "POST:/ordens-servico"
+            self.expira_em = (
+                datetime.now(UTC) + timedelta(hours=1)
+            ).replace(tzinfo=None)
 
             self.resposta = {
                 "id": "123",
@@ -79,7 +86,7 @@ def test_deve_retornar_resposta_existente():
                 "version": 1
             }
 
-    fake_repo.registros["abc"] = (
+    fake_repo.registros[("123", "POST:/ordens-servico", "abc")] = (
         RegistroIdempotencia()
     )
 

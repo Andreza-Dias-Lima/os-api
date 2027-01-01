@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Protocol
 
 from src.integrations.requester_client import RequesterClient
@@ -39,7 +40,21 @@ class OrdemServicoRepositoryPort(Protocol):
 
 
 class IdempotencyRepositoryPort(Protocol):
-    def buscar_por_chave(self, chave: str) -> IdempotencyKey | None:
+    def buscar_por_chave(
+        self,
+        solicitante_id: str,
+        operacao: str,
+        chave: str
+    ) -> IdempotencyKey | None:
+        ...
+
+    def remover_chave_expirada(
+        self,
+        solicitante_id: str,
+        operacao: str,
+        chave: str,
+        now: datetime
+    ) -> None:
         ...
 
     def salvar(self, registro: IdempotencyKey) -> None:

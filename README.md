@@ -50,6 +50,8 @@ Todas as rotas de ordens exigem um JWT válido. O campo `sub` identifica o solic
 O solicitante é obtido do JWT; o corpo de criação contém apenas `descricao`.
 Repetir a mesma `Idempotency-Key` com o mesmo corpo reproduz a resposta;
 reutilizá-la com dados diferentes retorna `409`. Erros usam Problem Details.
+As chaves são isoladas por solicitante e operação (`POST /ordens-servico`)
+e valem por 24 horas. Após esse prazo, a mesma chave inicia uma nova operação.
 
 `GET /health` verifica a API; `GET /db-check`, o banco; e `GET /metrics` expõe métricas Prometheus.
 
@@ -70,9 +72,51 @@ python -m src.workers.outbox_worker
 O worker expõe métricas na porta `8001`; a API, na `8000`.
 Restrinja essas portas e os painéis em ambientes públicos.
 
+## Retenção e falhas do worker
+
+Agende diariamente a remoção das chaves HTTP expiradas:
+
+```bash
+python -m src.maintenance.cleanup_idempotency_keys
+```
+
+Os marcadores de eventos consumidos são mantidos sem expiração enquanto não
+houver um broker e uma janela máxima de replay definidos. Apagá-los antes
+dessa janela poderia permitir que uma mensagem antiga reaplicasse seu efeito.
+
+O worker aplica esta política:
+
+- `EventPublishError`: falha transitória; retry com backoff exponencial e DLQ
+  após cinco tentativas.
+- `PermanentEventPublishError`: falha irrecuperável do evento; envio direto
+  para a DLQ, sem parar o worker.
+- Exceção inesperada ou falha de banco: encerra o processo. Configure um
+  supervisor para reiniciá-lo; eventos com lease expiram e podem ser
+  reivindicados novamente.
+
+O publisher de console é apenas demonstrativo. Um adapter de broker deve
+classificar falhas transitórias e permanentes usando esses tipos.
+
+## Testes de concorrência no PostgreSQL
+
+Os testes padrão usam SQLite. Para validar `SKIP LOCKED` e atualizações
+concorrentes no PostgreSQL, crie um banco de teste separado:
+
+```bash
+docker compose exec postgres createdb -U postgres osdb_test
+export TEST_POSTGRESQL_URL=postgresql+psycopg2://postgres:postgres@localhost:5432/osdb_test
+python -m pytest tests/integration/test_postgres_concurrency.py
+```
+
+O fixture recusa bancos cujo nome não termina em `_test` e remove as tabelas
+criadas ao final; não aponte essa variável para um banco com dados que queira
+preservar.
+
 ## Arquitetura
 
 API, serviço e worker dependem de contratos (`Protocol`). Os provedores injetam implementações concretas. Repositórios e entidades continuam usando SQLAlchemy.
+O handler do consumidor executa dentro da transação que grava a deduplicação;
+efeitos externos precisam de uma Outbox própria ou de uma integração idempotente.
 
 ## Testes
 

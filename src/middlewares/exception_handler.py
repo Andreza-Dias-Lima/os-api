@@ -8,6 +8,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from src.exceptions.concurrent_update import ConcurrentUpdateException
 from src.exceptions.idempotency_conflict import IdempotencyConflictException
 from src.exceptions.not_found import NotFoundException
+from src.exceptions.order_not_found import OrdemServicoNaoEncontrada
 
 
 def create_problem_response(
@@ -46,7 +47,12 @@ async def http_exception(
         status.HTTP_404_NOT_FOUND: "Recurso não encontrado",
         status.HTTP_405_METHOD_NOT_ALLOWED: "Método não permitido"
     }
-    title = titles.get(exc.status_code, HTTPStatus(exc.status_code).phrase)
+    title = titles.get(exc.status_code)
+    if title is None:
+        try:
+            title = HTTPStatus(exc.status_code).phrase
+        except ValueError:
+            title = f"HTTP {exc.status_code}"
     detail = (
         exc.detail
         if isinstance(exc.detail, str)
@@ -93,6 +99,19 @@ async def solicitante_nao_encontrado(
         problem_type="urn:os-api:problem:requester-not-found",
         title=exc.title,
         detail=exc.detail,
+        instance=request.url.path
+    )
+
+
+async def ordem_servico_nao_encontrada(
+    request: Request,
+    exc: OrdemServicoNaoEncontrada
+) -> JSONResponse:
+    return create_problem_response(
+        status_code=status.HTTP_404_NOT_FOUND,
+        problem_type="urn:os-api:problem:order-not-found",
+        title="Ordem de serviço não encontrada",
+        detail="A ordem de serviço não existe.",
         instance=request.url.path
     )
 

@@ -4,7 +4,11 @@ from src.integrations.event_message import OutboxMessage
 
 
 class EventPublishError(Exception):
-    """Raised when an event could not be accepted by the external transport."""
+    """A transient publishing failure that should be retried."""
+
+
+class PermanentEventPublishError(EventPublishError):
+    """A permanently invalid event that should be sent directly to the DLQ."""
 
 
 class EventPublisher(Protocol):

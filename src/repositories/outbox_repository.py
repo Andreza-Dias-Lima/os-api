@@ -195,10 +195,11 @@ class OutboxRepository:
         failed_at: datetime,
         max_attempts: int,
         base_delay_seconds: int,
-        max_delay_seconds: int
+        max_delay_seconds: int,
+        retryable: bool
     ) -> str | None:
         last_error = error[:4000]
-        if message.attempt_count >= max_attempts:
+        if not retryable or message.attempt_count >= max_attempts:
             result = self.db.execute(
                 update(OutboxEvent)
                 .where(

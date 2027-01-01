@@ -3,9 +3,7 @@ import uuid
 from datetime import datetime
 from datetime import UTC
 
-from sqlalchemy import String
-from sqlalchemy import DateTime
-from sqlalchemy import JSON
+from sqlalchemy import DateTime, JSON, String, UniqueConstraint
 
 from sqlalchemy.orm import Mapped
 from sqlalchemy.orm import mapped_column
@@ -16,6 +14,14 @@ from src.database.base import Base
 class IdempotencyKey(Base):
 
     __tablename__ = "idempotency_keys"
+    __table_args__ = (
+        UniqueConstraint(
+            "solicitante_id",
+            "operacao",
+            "chave",
+            name="uq_idempotency_scope_key"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(
         String,
@@ -25,7 +31,16 @@ class IdempotencyKey(Base):
 
     chave: Mapped[str] = mapped_column(
         String(255),
-        unique=True,
+        nullable=False
+    )
+
+    solicitante_id: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False
+    )
+
+    operacao: Mapped[str] = mapped_column(
+        String(100),
         nullable=False
     )
 
@@ -40,4 +55,9 @@ class IdempotencyKey(Base):
     criado_em: Mapped[datetime] = mapped_column(
         DateTime,
         default=lambda: datetime.now(UTC)
+    )
+
+    expira_em: Mapped[datetime] = mapped_column(
+        DateTime,
+        nullable=False
     )

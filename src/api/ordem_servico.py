@@ -2,7 +2,6 @@ from fastapi import (
     APIRouter,
     Depends,
     Header,
-    HTTPException,
     Query,
     Response,
     status
@@ -10,6 +9,7 @@ from fastapi import (
 
 from src.api.dependencies import get_ordem_servico_service
 from src.core.auth import get_current_solicitante
+from src.exceptions.order_not_found import OrdemServicoNaoEncontrada
 
 from src.schemas.ordem_servico import (
     AtualizarOrdemServicoRequest,
@@ -117,10 +117,7 @@ def buscar_ordem_servico(
 ):
     ordem = service.buscar(ordem_id, solicitante_id)
     if ordem is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Ordem de serviço não encontrada"
-        )
+        raise OrdemServicoNaoEncontrada()
     return ordem
 
 
@@ -154,17 +151,14 @@ def atualizar_ordem_servico(
         request.descricao
     )
     if ordem is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Ordem de serviço não encontrada"
-        )
+        raise OrdemServicoNaoEncontrada()
     return ordem
 
 
 @router.delete(
     "/{ordem_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    responses=_problem_responses(401, 404, 500)
+    responses=_problem_responses(401, 404, 409, 500)
 )
 def excluir_ordem_servico(
     ordem_id: str,
@@ -173,8 +167,5 @@ def excluir_ordem_servico(
 ):
     excluida = service.excluir(ordem_id, solicitante_id)
     if not excluida:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Ordem de serviço não encontrada"
-        )
+        raise OrdemServicoNaoEncontrada()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

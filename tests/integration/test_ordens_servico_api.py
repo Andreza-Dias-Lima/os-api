@@ -1,11 +1,14 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 
 from fastapi.testclient import TestClient
 
 from src.main import app
 from src.models.ordem_servico import OrdemServico
+from src.models.idempotency_key import IdempotencyKey
 from src.models.outbox_event import OutboxEvent
+from src.repositories.idempotency_repository import IdempotencyRepository
 from src.repositories.ordem_servico_repository import OrdemServicoRepository
 from tests.conftest import create_access_token
 
@@ -189,10 +192,14 @@ def test_crud_deve_permitir_apenas_os_do_proprietario(client):
         headers=auth
     )
     assert excluida.status_code == 204
-    assert client.get(
+    nao_encontrada = client.get(
         f"/ordens-servico/{ordem_id}",
         headers=auth
-    ).status_code == 404
+    )
+    assert nao_encontrada.status_code == 404
+    assert nao_encontrada.json()["type"] == (
+        "urn:os-api:problem:order-not-found"
+    )
 
 
 def test_autenticacao_validacao_e_idempotencia_cruzada(client):
@@ -259,12 +266,72 @@ def test_autenticacao_validacao_e_idempotencia_cruzada(client):
     )
 
     auth_456 = {"Authorization": f"Bearer {create_access_token('456')}"}
-    conflict = client.post(
+    separate_scope = client.post(
         "/ordens-servico",
         headers={**auth_456, "Idempotency-Key": "auth-004"},
         json={"descricao": "Outra solicitação"}
     )
-    assert conflict.status_code == 409
+    assert separate_scope.status_code == 201
+    assert separate_scope.json()["id"] != first.json()["id"]
+
+
+def test_chave_expirada_pode_ser_reutilizada_para_nova_ordem(
+    client,
+    test_session_factory
+):
+    auth = {"Authorization": f"Bearer {create_access_token('123')}"}
+    headers = {**auth, "Idempotency-Key": "expires-001"}
+    first = client.post(
+        "/ordens-servico",
+        headers=headers,
+        json={"descricao": "Primeira ordem"}
+    )
+    assert first.status_code == 201
+
+    with test_session_factory() as db:
+        record = db.query(IdempotencyKey).one()
+        record.expira_em = (
+            datetime.now(UTC).replace(tzinfo=None) - timedelta(seconds=1)
+        )
+        db.commit()
+
+    second = client.post(
+        "/ordens-servico",
+        headers=headers,
+        json={"descricao": "Nova ordem após expiração"}
+    )
+
+    assert second.status_code == 201
+    assert second.json()["id"] != first.json()["id"]
+    with test_session_factory() as db:
+        assert db.query(IdempotencyKey).count() == 1
+
+
+def test_limpeza_remove_chaves_expiradas_em_lotes(client, test_session_factory):
+    auth = {"Authorization": f"Bearer {create_access_token('123')}"}
+    for key in ("cleanup-expired", "cleanup-active"):
+        response = client.post(
+            "/ordens-servico",
+            headers={**auth, "Idempotency-Key": key},
+            json={"descricao": key}
+        )
+        assert response.status_code == 201
+
+    now = datetime.now(UTC).replace(tzinfo=None)
+    with test_session_factory() as db:
+        expired = (
+            db.query(IdempotencyKey)
+            .filter(IdempotencyKey.chave == "cleanup-expired")
+            .one()
+        )
+        expired.expira_em = now - timedelta(seconds=1)
+        db.commit()
+
+        removed = IdempotencyRepository(db).remover_expiradas(now, limit=1)
+        db.commit()
+
+        assert removed == 1
+        assert db.query(IdempotencyKey).count() == 1
 
 
 def test_requisicoes_concorrentes_com_mesma_chave_criam_uma_ordem(
@@ -447,3 +514,4 @@ def test_openapi_documenta_contrato_e_erros_problem_details(client):
     )
     assert update_operations["patch"]["responses"]["409"]
     assert update_operations["put"]["deprecated"] is True
+    assert "409" in update_operations["delete"]["responses"]

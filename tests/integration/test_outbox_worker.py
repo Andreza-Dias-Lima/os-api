@@ -9,7 +9,10 @@ from sqlalchemy.orm import sessionmaker
 from src.database.base import Base
 from src.integrations.event_consumer import EventConsumer
 from src.integrations.event_message import OutboxMessage
-from src.integrations.event_publisher import EventPublishError
+from src.integrations.event_publisher import (
+    EventPublishError,
+    PermanentEventPublishError
+)
 from src.models.dead_letter_event import DeadLetterEvent
 from src.models.outbox_event import OutboxEvent, OutboxStatus
 from src.models.processed_event import ProcessedEvent
@@ -70,6 +73,11 @@ class FailsOncePublisher:
 class UnavailablePublisher:
     def publish(self, event):
         raise EventPublishError("broker indisponível")
+
+
+class InvalidEventPublisher:
+    def publish(self, event):
+        raise PermanentEventPublishError("payload incompatível")
 
 
 class CrashingPublisher:
@@ -158,6 +166,21 @@ def test_falhas_persistentes_encaminham_evento_para_dlq(session_factory):
         assert [item.event_id for item in OutboxRepository(db).listar_dead_letters()] == [
             event_id
         ]
+
+
+def test_falha_permanente_vai_direto_para_dlq(session_factory):
+    event_id = create_event(session_factory)
+    result = processar_outbox(
+        InvalidEventPublisher(),
+        repository_factory(session_factory)
+    )
+
+    event = load_event(session_factory, event_id)
+    assert result["dead_lettered"] == 1
+    assert result["retry_wait"] == 0
+    assert event.status == OutboxStatus.DEAD_LETTER
+    assert event.attempt_count == 1
+    assert event.last_error == "payload incompatível"
 
 
 def test_falha_inesperada_e_logada_e_deixa_lease_para_recuperacao(

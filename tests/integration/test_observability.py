@@ -1,10 +1,14 @@
+import asyncio
 import json
 import logging
 import re
 
 from fastapi.testclient import TestClient
+from starlette.requests import Request
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api.dependencies import get_database_health_check
+from src.middlewares.exception_handler import http_exception
 from src.main import app
 from src.observability.logger import JsonLogFormatter
 
@@ -76,6 +80,34 @@ def test_w3c_trace_id_is_written_to_structured_logs(client, caplog):
     structured = json.loads(JsonLogFormatter().format(record))
     assert structured["otel_trace_id"] == trace
     assert structured["otel_span_id"] != ""
+
+
+def test_exception_handler_accepts_nonstandard_http_status():
+    request = Request({
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/custom-error",
+        "raw_path": b"/custom-error",
+        "query_string": b"",
+        "headers": [],
+        "server": ("testserver", 80),
+        "client": ("testclient", 1)
+    })
+
+    response = asyncio.run(
+        http_exception(
+            request,
+            StarletteHTTPException(status_code=599, detail="Custom status")
+        )
+    )
+
+    assert response.status_code == 599
+    assert json.loads(response.body)["type"] == (
+        "urn:os-api:problem:http-599"
+    )
 
 
 def test_metrics_export_route_counts_and_histogram(client):

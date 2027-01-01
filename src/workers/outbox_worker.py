@@ -8,7 +8,8 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 from src.integrations.event_message import OutboxMessage
 from src.integrations.event_publisher import (
     EventPublishError,
-    EventPublisher
+    EventPublisher,
+    PermanentEventPublishError
 )
 from src.models.outbox_event import OutboxStatus
 from src.observability.correlation import correlation_id, trace_id
@@ -98,7 +99,11 @@ def processar_outbox(
                             failed_at=clock(),
                             max_attempts=MAX_ATTEMPTS,
                             base_delay_seconds=BASE_RETRY_SECONDS,
-                            max_delay_seconds=MAX_RETRY_SECONDS
+                            max_delay_seconds=MAX_RETRY_SECONDS,
+                            retryable=not isinstance(
+                                error,
+                                PermanentEventPublishError
+                            )
                         )
                         if status == OutboxStatus.RETRY_WAIT:
                             stats["retry_wait"] += 1
